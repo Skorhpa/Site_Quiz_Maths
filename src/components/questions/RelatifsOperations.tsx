@@ -254,6 +254,7 @@ const VIDEO_ADDITION = {
 };
 const WEB_ADDITION = { src: '/videos/Additionner_relatifs_5e_web.mp4', poster: '/videos/Additionner_relatifs_5e_apercu.jpg', title: 'Vidéo du cours : additionner des relatifs' };
 const WEB_SOUSTRACTION = { src: '/videos/Soustraire_relatifs_5e_web.mp4', poster: '/videos/Soustraire_relatifs_5e_apercu.jpg', title: 'Vidéo du cours : soustraire des relatifs' };
+const WEB_ECRITURE = { src: '/videos/Simplifier_ecriture_relatifs_5e_web.mp4', poster: '/videos/Simplifier_ecriture_relatifs_5e_apercu.jpg', title: "Vidéo du cours : simplifier l'écriture des relatifs" };
 const VIDEO_SOUSTRACTION = {
   src: '/videos/relatifs-soustraction.mp4',
   poster: '/videos/relatifs-soustraction.jpg',
@@ -349,6 +350,7 @@ function EcritureHero({ onBack }: { onBack: () => void }) {
       steps={steps}
       videos={[{ url: 'https://youtu.be/ZjrmsHRKajg', label: 'Vidéo : simplifier l\'écriture' }]}
       localVideo={VIDEO_ECRITURE}
+      extraVideo={WEB_ECRITURE}
       illusTitle="✨ Des exemples"
       illus={
         <Examples rows={[
