@@ -11,6 +11,8 @@ import {
   type NatureFigureEx, type NatureMeasureEx, type P, type ProtReading, type ToolMeasureEx, type TriangleBuildEx,
 } from './anglesData';
 import { AngleCanvas, AngleMark, Cross, Hat, INK, Label, ProtNudge, Protractor, Ray, fitProtractor, type ProtState } from './AnglesFigures';
+import { TYPES_THEMES, TypesHero, renderTypesCard } from './AnglesTypes';
+import { buildTypes, type TypesEx } from './anglesTypesData';
 
 interface CardProps<E> {
   index: number;
@@ -949,20 +951,24 @@ function ConstruireHero({ onBack }: { onBack: () => void }) {
 
 // ── Hub ──────────────────────────────────────────────────────────────────────
 
-const MODES: { id: AnglesMode; label: string; icon: string; desc: string }[] = [
+type HubMode = AnglesMode | 'types';
+
+const MODES: { id: HubMode; label: string; icon: string; desc: string }[] = [
   { id: 'reconnaitre', label: 'Reconnaître un angle', icon: '∠', desc: '5 exercices · nom, sommet, côtés, nature (aigu, droit, obtus, plat)' },
   { id: 'mesurer', label: 'Mesurer un angle', icon: '◠', desc: '5 exercices · estimer, lire un rapporteur, mesurer avec un rapporteur mobile' },
   { id: 'construire', label: 'Construire un angle', icon: '✏', desc: '4 exercices · tracer un angle de mesure donnée avec le rapporteur' },
+  { id: 'types', label: 'Types d’angles', icon: '✕', desc: '5 exercices · adjacents, opposés par le sommet, supplémentaires' },
 ];
 
-const TIPS: Record<AnglesMode, { emoji: string; title: string; text: React.ReactNode }> = {
+const TIPS: Record<HubMode, { emoji: string; title: string; text: React.ReactNode }> = {
   reconnaitre: { emoji: '🧠', title: 'Astuce', text: <>Dans le nom d'un angle, la lettre <strong>du milieu</strong> est toujours le sommet : dans <Hat>ABC</Hat>, c'est B.</> },
   mesurer: { emoji: '🧠', title: 'Le piège du rapporteur', text: <>Il y a deux graduations. Avant de lire, regarde si l'angle est <strong>aigu</strong> ou <strong>obtus</strong> : ta mesure doit être cohérente !</> },
   construire: { emoji: '🧠', title: 'Vérifie toujours', text: <>Une fois l'angle tracé, regarde-le : un angle de 40° doit être aigu, un angle de 130° doit être obtus.</> },
+  types: { emoji: '🧠', title: 'Astuce', text: <>Supplémentaires parle des <strong>mesures</strong> (somme 180°) ; adjacents et opposés parlent de la <strong>position</strong>.</> },
 };
 
 export function AnglesHub({ accent }: { accent: string; accentSecondary?: string }) {
-  const [mode, setMode] = useState<AnglesMode | null>(null);
+  const [mode, setMode] = useState<HubMode | null>(null);
   if (mode === null) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560, margin: '0 auto' }}>
@@ -974,6 +980,19 @@ export function AnglesHub({ accent }: { accent: string; accentSecondary?: string
     setMode(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  if (mode === 'types') {
+    return (
+      <VividPage<TypesEx>
+        key={mode}
+        accent={accent}
+        hero={<TypesHero onBack={back} />}
+        tip={TIPS[mode]}
+        build={buildTypes}
+        themeFor={(ex) => TYPES_THEMES[ex.kind]}
+        renderCard={renderTypesCard}
+      />
+    );
+  }
   const hero = mode === 'reconnaitre' ? <ReconnaitreHero onBack={back} /> : mode === 'mesurer' ? <MesurerHero onBack={back} /> : <ConstruireHero onBack={back} />;
   return (
     <VividPage<AngleEx>
