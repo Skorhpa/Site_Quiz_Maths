@@ -5,8 +5,8 @@ import {
 } from './ProportionnaliteVividKit';
 import { dirPt, parseDeg, type P } from './anglesData';
 import {
-  PAIR_TYPES, criteriaOf,
-  type CriteriaEx, type CrossEx, type NumberedEx, type PairConfig, type PairQcmEx, type PairType,
+  PAIR_TYPES, PAIR_TYPES_5E, criteriaOf, sumKindOf,
+  type ComplementEx, type CriteriaEx, type CrossEx, type NumberedEx, type PairConfig, type PairQcmEx, type PairType,
   type SupplementEx, type TypesEx,
 } from './anglesTypesData';
 import { AngleMark, Cross, INK, Label, Ray } from './AnglesFigures';
@@ -26,6 +26,7 @@ export const TYPES_THEMES: Record<TypesEx['kind'], CardTheme> = {
   pairQcm: { color: C.violet, icon: '👀', deco: '∠', tag: 'Reconnaître', title: 'De quel type sont ces angles ?', short: 'QCM : type d’angles', stars: 1 },
   criteria: { color: C.green, icon: '✅', deco: '∠', tag: 'Adjacents', title: 'Les trois conditions des angles adjacents', short: 'Adjacents ou pas ?', stars: 2 },
   numbered: { color: C.pink, icon: '🔢', deco: '✕', tag: 'Repérer', title: 'Opposés par le sommet ou supplémentaires ?', short: 'Angles numérotés', stars: 2 },
+  complement: { color: C.orange, icon: '➕', deco: '°', tag: 'Calculer', title: 'Complémentaires ou supplémentaires ?', short: 'Complémentaires / supplémentaires', stars: 2 },
   supplement: { color: C.orange, icon: '➕', deco: '°', tag: 'Calculer', title: 'Angles supplémentaires', short: 'Supplémentaires', stars: 2 },
   cross: { color: C.sky, icon: '✖️', deco: '✕', tag: 'Calculer', title: 'Deux droites sécantes', short: 'Droites sécantes', stars: 2 },
 };
@@ -52,7 +53,7 @@ function PairFigure({ config }: { config: PairConfig }) {
         {[dir, dir + 180, dir + a, dir + 180 + a].map((d) => <Ray key={d} c={mid} d={d} len={78} />)}
       </>
     );
-  } else if (type === 'supplementaires') {
+  } else if (type === 'supplementaires' || type === 'complementaires') {
     // two separate angles, with their measures
     const o1: P = { x: 30, y: 62 }, o2: P = { x: 130, y: 148 };
     body = (
@@ -63,6 +64,17 @@ function PairFigure({ config }: { config: PairConfig }) {
         <AngleMark c={o2} d1={dir} d2={dir + b} color={C2} r={20} />
         <Ray c={o2} d={dir} len={78} /><Ray c={o2} d={dir + b} len={55} />
         {text(o2, dir + b / 2, 33, `${b}°`, C2)}
+      </>
+    );
+  } else if (type === 'adjcomp') {
+    // deux angles adjacents dont la somme vaut 90° : ils forment un angle droit
+    body = (
+      <>
+        <AngleMark c={mid} d1={dir} d2={dir + a} color={C1} r={34} />
+        <AngleMark c={mid} d1={dir + a} d2={dir + 90} color={C2} r={28} />
+        <Ray c={mid} d={dir} len={80} /><Ray c={mid} d={dir + 90} len={80} /><Ray c={mid} d={dir + a} len={76} />
+        {text(mid, dir + a / 2, 52, `${a}°`, C1)}
+        {text(mid, dir + (a + 90) / 2, 48, `${b}°`, C2)}
       </>
     );
   } else if (type === 'adjsupp') {
@@ -116,7 +128,7 @@ function PairFigure({ config }: { config: PairConfig }) {
     );
   }
   // adjacent figures can point anywhere: use a square frame for them
-  const free = type === 'adjacents' || why === 'noSide' || why === 'overlap';
+  const free = type === 'adjacents' || type === 'adjcomp' || why === 'noSide' || why === 'overlap';
   return (
     <svg viewBox={free ? `${W / 2 - 95} ${H / 2 - 95} 190 190` : `0 0 ${W} ${H}`} className="ag-fig-svg" style={{ maxWidth: 240 }}>
       {body}
@@ -126,7 +138,7 @@ function PairFigure({ config }: { config: PairConfig }) {
 
 // ── Widgets ──────────────────────────────────────────────────────────────────
 
-function Choices<T extends string>({ options, value, onChange, disabled, expected, color }: {
+export function Choices<T extends string>({ options, value, onChange, disabled, expected, color }: {
   options: { id: T; label: string }[]; value: T | null; onChange: (v: T) => void; disabled: boolean; expected: T; color: string;
 }) {
   return (
@@ -145,7 +157,7 @@ function Choices<T extends string>({ options, value, onChange, disabled, expecte
   );
 }
 
-const setAt = <T,>(i: number, v: T) => (s: T[]) => s.map((x, j) => (j === i ? v : x));
+export const setAt = <T,>(i: number, v: T) => (s: T[]) => s.map((x, j) => (j === i ? v : x));
 const mark = (ok: boolean) => <strong style={{ color: ok ? 'var(--correct)' : 'var(--wrong)' }}>{ok ? '✓' : '✗'}</strong>;
 
 function Deg({ value, onChange, disabled, color, label, ok }: {
@@ -167,6 +179,8 @@ const EXPLAIN: Record<PairType, string> = {
   opposes: 'même sommet, et les côtés de l’un sont dans le prolongement des côtés de l’autre.',
   supplementaires: 'la somme de leurs mesures vaut 180° (ils n’ont pas besoin de se toucher).',
   adjsupp: 'ils sont adjacents et leur somme vaut 180° : ensemble ils forment un angle plat.',
+  complementaires: 'la somme de leurs mesures vaut 90° (ils n’ont pas besoin de se toucher).',
+  adjcomp: 'ils sont adjacents et leur somme vaut 90° : ensemble ils forment un angle droit.',
   aucun: '',
 };
 const WHY_NOT: Record<NonNullable<PairConfig['why']>, string> = {
@@ -192,7 +206,7 @@ function PairQcmCard({ index, exercise, theme, answer, onSubmit }: CardProps<Pai
           <div key={i} className="ag-cell">
             <div className="ag-cell-tag">{SUB[i]}.</div>
             <PairFigure config={it} />
-            <Choices options={PAIR_TYPES} value={vals[i]!} onChange={(v) => setVals(setAt<PairType | null>(i, v))} disabled={disabled} expected={it.type} color={theme.color} />
+            <Choices options={exercise.five ? PAIR_TYPES_5E : PAIR_TYPES} value={vals[i]!} onChange={(v) => setVals(setAt<PairType | null>(i, v))} disabled={disabled} expected={it.type} color={theme.color} />
           </div>
         ))}
       </div>
@@ -202,7 +216,7 @@ function PairQcmCard({ index, exercise, theme, answer, onSubmit }: CardProps<Pai
           color={theme.color}
           labels={SUB}
           steps={items.map((it) => (
-            <><Good>{PAIR_TYPES.find((t) => t.id === it.type)!.label}</Good> : {it.why ? WHY_NOT[it.why] : EXPLAIN[it.type]}</>
+            <><Good>{PAIR_TYPES_5E.find((t) => t.id === it.type)!.label}</Good> : {it.why ? WHY_NOT[it.why] : EXPLAIN[it.type]}</>
           ))}
         />
       )}
@@ -364,6 +378,57 @@ function SupplementCard({ index, exercise, theme, answer, onSubmit }: CardProps<
   );
 }
 
+const SUM_CHOICES: { id: 'comp' | 'supp' | 'none'; label: string }[] = [
+  { id: 'comp', label: 'complémentaires' },
+  { id: 'supp', label: 'supplémentaires' },
+  { id: 'none', label: 'ni l’un ni l’autre' },
+];
+
+function ComplementCard({ index, exercise, theme, answer, onSubmit }: CardProps<ComplementEx>) {
+  const { pairs, given } = exercise;
+  const [kinds, setKinds] = useState<('comp' | 'supp' | 'none' | null)[]>(() => pairs.map(() => null));
+  const [vals, setVals] = useState<string[]>(() => given.map(() => ''));
+  const [missing, setMissing] = useState(false);
+  const disabled = answer.status !== 'pending';
+  const oks = given.map((g, i) => parseDeg(vals[i]!) === g.sum - g.a);
+  const validate = () => {
+    if (kinds.some((v) => v === null) || vals.some((v) => v.trim() === '')) { setMissing(true); return; }
+    onSubmit(pairs.every((p, i) => kinds[i] === sumKindOf(p)) && oks.every(Boolean));
+  };
+  return (
+    <CardShell index={index} theme={theme} status={answer.status}>
+      <Scene theme={theme}><strong>1.</strong> Les angles <em>â</em> et <em>b̂</em> sont-ils <strong>complémentaires</strong> (somme 90°), <strong>supplémentaires</strong> (somme 180°), ou ni l'un ni l'autre ?</Scene>
+      <div className="ag-rows">
+        {pairs.map(([a, b], i) => (
+          <div key={i} className="ag-row">
+            <span className="ag-row-name ag-mono">â = {a}° et b̂ = {b}°</span>
+            <Choices options={SUM_CHOICES} value={kinds[i]!} onChange={(v) => setKinds(setAt<'comp' | 'supp' | 'none' | null>(i, v))} disabled={disabled} expected={sumKindOf(pairs[i]!)} color={theme.color} />
+          </div>
+        ))}
+      </div>
+      <Scene theme={theme}><strong>2.</strong> Calcule la mesure de l'angle <em>b̂</em>.</Scene>
+      <div className="ag-rows">
+        {given.map((g, i) => (
+          <div key={i} className="ag-row">
+            <span className="ag-row-name ag-mono">â = {g.a}° et les angles sont {g.sum === 90 ? 'complémentaires' : 'supplémentaires'}, donc b̂ =</span>
+            <Deg value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={disabled} color={theme.color} label={`Angle manquant pour ${g.a} degrés`} ok={oks[i]!} />
+          </div>
+        ))}
+      </div>
+      <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Réponds à toutes les questions." />
+      {disabled && (
+        <StepsCorrection
+          color={theme.color}
+          steps={[
+            <>On additionne : si la somme vaut 90°, les angles sont <Good>complémentaires</Good> ; si elle vaut 180°, ils sont <Good>supplémentaires</Good>. {pairs.map(([a, b], i) => <span key={i}>{i > 0 && ' · '}{a} + {b} = <Good>{a + b}</Good></span>)}.</>,
+            <>Pour trouver l'angle manquant, on soustrait à 90° (complémentaires) ou à 180° (supplémentaires) : {given.map((g, i) => <span key={i}>{i > 0 && ' · '}{g.sum} − {g.a} = <Good>{g.sum - g.a}°</Good></span>)}.</>,
+          ]}
+        />
+      )}
+    </CardShell>
+  );
+}
+
 function CrossCard({ index, exercise, theme, answer, onSubmit }: CardProps<CrossEx>) {
   const { dir, m, given, names } = exercise;
   const measures = [m, 180 - m, m, 180 - m];
@@ -424,6 +489,7 @@ export function renderTypesCard(ex: TypesEx, i: number, p: Omit<CardProps<unknow
     case 'numbered': return <NumberedCard index={i} exercise={ex} {...p} />;
     case 'supplement': return <SupplementCard index={i} exercise={ex} {...p} />;
     case 'cross': return <CrossCard index={i} exercise={ex} {...p} />;
+    case 'complement': return <ComplementCard index={i} exercise={ex} {...p} />;
   }
 }
 
@@ -461,6 +527,52 @@ export function TypesHero({ onBack }: { onBack: () => void }) {
       illus={
         <div className="ag-nat-tiles">
           {TILES.map((t) => (
+            <div key={t.title} className="ag-cell" style={{ borderColor: `${t.color}55`, gap: 4 }}>
+              <PairFigure config={t.config} />
+              <strong style={{ color: t.color, fontSize: 13, textAlign: 'center' }}>{t.title}</strong>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', textAlign: 'center' }}>{t.text}</div>
+            </div>
+          ))}
+        </div>
+      }
+    />
+  );
+}
+
+// ── Rappels de 6ᵉ (5ᵉ) ────────────────────────────────────────────────────────
+
+const TILES_5E: typeof TILES = [
+  { title: 'Complémentaires', text: 'la somme de leurs mesures vaut 90°', color: C.sky, config: { type: 'complementaires', dir: 0, a: 35, b: 55 } },
+  ...TILES.slice(2, 3),
+  { title: 'Adjacents', text: TILES[0]!.text, color: C.green, config: TILES[0]!.config },
+  TILES[1]!,
+];
+
+export function RappelsHero({ onBack }: { onBack: () => void }) {
+  return (
+    <VividHero
+      onBack={onBack}
+      crumbs={[{ label: 'Angles', color: C.blue }, { label: '🔁 Rappels de 6ᵉ', color: C.violet }]}
+      title="Que faut-il savoir sur les angles ?"
+      intro={<>En 6ᵉ, tu as vu comment <strong style={{ color: C.violet }}>nommer</strong>, <strong>mesurer</strong> et <strong>construire</strong> un angle. Il reste à bien connaître le vocabulaire des <strong>paires d'angles</strong>.</>}
+      steps={[
+        { emoji: '➕', color: C.sky, title: 'Complémentaires', text: <>Deux angles sont <strong>complémentaires</strong> si la somme de leurs mesures est égale à <strong>90°</strong>.</> },
+        { emoji: '➕', color: C.orange, title: 'Supplémentaires', text: <>Deux angles sont <strong>supplémentaires</strong> si la somme de leurs mesures est égale à <strong>180°</strong>.</> },
+        { emoji: '🤝', color: C.green, title: 'Adjacents', text: <>Même <strong>sommet</strong>, un <strong>côté commun</strong>, et ils sont <strong>de part et d'autre</strong> de ce côté.</> },
+        { emoji: '✖️', color: C.pink, title: 'Opposés par le sommet', text: <>Même sommet et côtés dans le <strong>prolongement</strong> l'un de l'autre : ils ont la <strong>même mesure</strong>.</> },
+      ]}
+      extraVideo={{
+        src: '/videos/Angles_5e_1_rappels_web.mp4',
+        poster: '/videos/Angles_5e_1_rappels_apercu.jpg',
+        title: 'Vidéo du cours : rappels sur les angles',
+      }}
+      videos={[
+        { url: 'https://www.youtube.com/watch?v=W4LJSSMcMcw', label: 'Angles complémentaires et supplémentaires' },
+      ]}
+      illusTitle="✨ Les paires d'angles à reconnaître"
+      illus={
+        <div className="ag-nat-tiles">
+          {TILES_5E.map((t) => (
             <div key={t.title} className="ag-cell" style={{ borderColor: `${t.color}55`, gap: 4 }}>
               <PairFigure config={t.config} />
               <strong style={{ color: t.color, fontSize: 13, textAlign: 'center' }}>{t.title}</strong>
