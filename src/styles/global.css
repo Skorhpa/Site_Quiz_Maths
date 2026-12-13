@@ -1197,8 +1197,13 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .pv-select:disabled { border-style: solid; cursor: default; }
 
 /* angle notation: a hat above the three letters */
-.pv-hat { position: relative; display: inline-block; padding-top: 0.5em; line-height: 1; margin: 0 0.1em; letter-spacing: 0.04em; }
-.pv-hat::before { content: '^'; position: absolute; top: -0.12em; left: 50%; transform: translateX(-50%) scaleX(1.5); font-size: 0.95em; line-height: 1; }
+.pv-hat { position: relative; display: inline-block; padding: 0.5em 0 0 0.04em; line-height: 1; margin: 0 0.1em; letter-spacing: 0.04em; }
+/* chapeau : un « ^ » dessiné au-dessus de TOUTES les lettres (même largeur que le texte, centré, sans glyphe de police) */
+.pv-hat::before {
+  content: ''; position: absolute; top: 0.04em; left: 0; right: 0; height: 0.4em; background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 4' preserveAspectRatio='none'%3E%3Cpath d='M0.3 3.7 L5 0.7 L9.7 3.7' fill='none' stroke='black' stroke-width='1.6' vector-effect='non-scaling-stroke' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 4' preserveAspectRatio='none'%3E%3Cpath d='M0.3 3.7 L5 0.7 L9.7 3.7' fill='none' stroke='black' stroke-width='1.6' vector-effect='non-scaling-stroke' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
 .pv-slot.wide { flex: 1 1 280px; justify-content: flex-start; min-height: 52px; padding: 4px 6px; }
 .pv-chip.wide { cursor: grab; font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 500; line-height: 1.7; text-align: left; padding: 8px 14px; max-width: 100%; }
 .pv-chip.wide.placed { cursor: pointer; background: transparent; border-color: transparent; padding: 2px 6px; }
@@ -1609,11 +1614,15 @@ div:has(> .mc-card) > :not(.mc-card) { grid-column: 1 / -1; }
 .ag-letterpick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ag-letterbank { display: flex; flex-wrap: wrap; gap: 6px; }
 .ag-letterbank .pv-letterbtn { min-width: 42px; padding: 6px 10px; }
+.ag-sector { transition: fill 0.12s; }
+.ag-sector:hover { fill-opacity: 0.35; }
 .ag-slots { display: inline-flex; align-items: center; gap: 4px; font-family: 'DM Mono', monospace; font-size: 17px; }
-.ag-slots-hat { position: relative; padding-top: 12px; }
+.ag-slots-hat { position: relative; padding-top: 14px; }
+/* même chapeau que .pv-hat : un « ^ » qui couvre toute la largeur des cases */
 .ag-slots-hat::before {
-  content: ''; position: absolute; top: 2px; left: 12%; right: 12%; height: 10px;
-  border-top: 2px solid currentColor; border-radius: 50% 50% 0 0;
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 11px; background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 4' preserveAspectRatio='none'%3E%3Cpath d='M0.3 3.7 L5 0.7 L9.7 3.7' fill='none' stroke='black' stroke-width='1.8' vector-effect='non-scaling-stroke' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 4' preserveAspectRatio='none'%3E%3Cpath d='M0.3 3.7 L5 0.7 L9.7 3.7' fill='none' stroke='black' stroke-width='1.8' vector-effect='non-scaling-stroke' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 .ag-slot {
   min-width: 34px; height: 34px; padding: 0 6px; border-radius: 10px; border: 2px dashed;

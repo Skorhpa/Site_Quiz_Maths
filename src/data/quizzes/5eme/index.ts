@@ -6,6 +6,7 @@ import { tablesHub5emeQuiz } from './tables';
 import { relatifsHub5emeQuiz } from './relatifs';
 import { proportionnaliteHub5emeQuiz } from './proportionnalite';
 import { symetrieCentraleHub5emeQuiz } from './symetrie-centrale';
+import { anglesHub5emeQuiz } from './angles';
 
 export const topics: Topic[] = [
   fractionsHub5emeQuiz,
@@ -15,4 +16,5 @@ export const topics: Topic[] = [
   relatifsHub5emeQuiz,
   proportionnaliteHub5emeQuiz,
   symetrieCentraleHub5emeQuiz,
+  anglesHub5emeQuiz,
 ];
