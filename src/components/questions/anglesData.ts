@@ -207,13 +207,13 @@ export interface DoubleReadEx {
   /** direction of [KL) and of [KJ) (local protractor angles, 0 = towards y). */
   l: number; j: number;
   names: { K: string; J: string; L: string };
-  asked: { a: 'x' | 'y' | 'L'; b: 'J' | 'L'; m: number }[];
+  asked: { a: 'x' | 'y'; b: 'J' | 'L'; m: number }[];
 }
 export function genDoubleRead(): DoubleReadEx {
   let l = randInt(28, 80);
   let j = randInt(l + 40, 158);
   // no measure close to 90° (it would be a right angle, without its square mark)
-  while ([l, j, 180 - l, 180 - j, j - l].some((m) => Math.abs(m - 90) < 4)) {
+  while ([l, j, 180 - l, 180 - j].some((m) => Math.abs(m - 90) < 4)) {
     l = randInt(28, 80);
     j = randInt(l + 40, 158);
   }
@@ -224,7 +224,7 @@ export function genDoubleRead(): DoubleReadEx {
     { a: 'y', b: 'J', m: j },
     { a: 'y', b: 'L', m: l },
   ];
-  const asked = [...shuffle(pool).slice(0, 2), { a: 'L' as const, b: 'J' as const, m: j - l }];
+  const asked = shuffle(pool).slice(0, 2);
   return { kind: 'doubleRead', l, j, names: { K, J, L }, asked };
 }
 

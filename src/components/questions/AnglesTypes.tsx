@@ -160,7 +160,7 @@ export function Choices<T extends string>({ options, value, onChange, disabled, 
 export const setAt = <T,>(i: number, v: T) => (s: T[]) => s.map((x, j) => (j === i ? v : x));
 const mark = (ok: boolean) => <strong style={{ color: ok ? 'var(--correct)' : 'var(--wrong)' }}>{ok ? '✓' : '✗'}</strong>;
 
-function Deg({ value, onChange, disabled, color, label, ok }: {
+export function Deg({ value, onChange, disabled, color, label, ok }: {
   value: string; onChange: (v: string) => void; disabled: boolean; color: string; label: string; ok: boolean;
 }) {
   return (
