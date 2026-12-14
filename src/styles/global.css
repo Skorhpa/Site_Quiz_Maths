@@ -1630,6 +1630,11 @@ div:has(> .mc-card) > :not(.mc-card) { grid-column: 1 / -1; }
 }
 .ag-slot:disabled { cursor: default; }
 
+.ag-table { border-collapse: collapse; margin: 8px auto 14px; }
+.ag-table th, .ag-table td { border: 1px solid var(--border2); padding: 8px 10px; text-align: center; white-space: nowrap; }
+.ag-table th { background: var(--surface2); }
+.ag-table .pv-inp { width: 58px; }
+
 .ag-rule { display: flex; flex-wrap: wrap; gap: 6px; }
 .ag-rule span { font-size: 12.5px; padding: 4px 10px; border-radius: 99px; border: 1px solid; }
 

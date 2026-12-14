@@ -13,6 +13,8 @@ import {
 import { AngleCanvas, AngleMark, Cross, Hat, INK, Label, ProtNudge, Protractor, Ray, fitProtractor, type ProtState } from './AnglesFigures';
 import { TYPES_THEMES, TypesHero, renderTypesCard } from './AnglesTypes';
 import { buildTypes, type TypesEx } from './anglesTypesData';
+import { BIS_THEMES, BissectriceHero, renderBisCard } from './AnglesBissectrice';
+import { buildBissectrice, type BisEx } from './anglesBissectriceData';
 
 interface CardProps<E> {
   index: number;
@@ -545,7 +547,7 @@ function DoubleReadCard({ index, exercise, theme, answer, onSubmit }: CardProps<
   const [vals, setVals] = useState<string[]>(() => asked.map(() => ''));
   const [missing, setMissing] = useState(false);
   const disabled = answer.status !== 'pending';
-  const nameOf = (q: DoubleReadEx['asked'][number]) => `${q.a === 'L' ? names.L : q.a}${names.K}${q.b === 'J' ? names.J : names.L}`;
+  const nameOf = (q: DoubleReadEx['asked'][number]) => `${q.a}${names.K}${q.b === 'J' ? names.J : names.L}`;
   const okN = asked.map((q, i) => nat[i] === natureOf(q.m));
   const okM = asked.map((q, i) => parseDeg(vals[i]!) === q.m);
   const validate = () => {
@@ -584,9 +586,7 @@ function DoubleReadCard({ index, exercise, theme, answer, onSubmit }: CardProps<
       {disabled && (
         <StepsCorrection
           color={theme.color}
-          steps={asked.map((q) => (q.a === 'L'
-            ? <>Pour <Hat>{nameOf(q)}</Hat>, aucun côté n'est sur un 0 : on lit les deux côtés sur la <strong>même</strong> graduation ({j} et {l}) et on soustrait : {j} − {l} = <Good>{q.m}°</Good> ({natureOf(q.m)}).</>
-            : <>Pour <Hat>{nameOf(q)}</Hat>, le côté [{names.K}{q.a}) est sur le 0 de {q.a === 'x' ? 'gauche' : 'droite'} : graduation <strong>{q.a === 'x' ? 'extérieure' : 'intérieure'}</strong> → <Good>{q.m}°</Good>, angle {natureOf(q.m)}.</>))}
+          steps={asked.map((q) => <>Pour <Hat>{nameOf(q)}</Hat>, le côté [{names.K}{q.a}) est sur le 0 de {q.a === 'x' ? 'gauche' : 'droite'} : graduation <strong>{q.a === 'x' ? 'extérieure' : 'intérieure'}</strong> → <Good>{q.m}°</Good>, angle {natureOf(q.m)}.</>)}
         />
       )}
     </CardShell>
@@ -951,19 +951,21 @@ function ConstruireHero({ onBack }: { onBack: () => void }) {
 
 // ── Hub ──────────────────────────────────────────────────────────────────────
 
-type HubMode = AnglesMode | 'types';
+type HubMode = AnglesMode | 'types' | 'bissectrice';
 
 const MODES: { id: HubMode; label: string; icon: string; desc: string }[] = [
   { id: 'reconnaitre', label: 'Reconnaître un angle', icon: '∠', desc: '5 exercices · nom, sommet, côtés, nature (aigu, droit, obtus, plat)' },
   { id: 'mesurer', label: 'Mesurer un angle', icon: '◠', desc: '5 exercices · estimer, lire un rapporteur, mesurer avec un rapporteur mobile' },
   { id: 'construire', label: 'Construire un angle', icon: '✏', desc: '4 exercices · tracer un angle de mesure donnée avec le rapporteur' },
   { id: 'types', label: 'Types d’angles', icon: '✕', desc: '5 exercices · adjacents, opposés par le sommet, supplémentaires' },
+  { id: 'bissectrice', label: 'Bissectrice', icon: '➗', desc: '3 exercices · calculer avec la bissectrice, la construire au rapporteur' },
 ];
 
 const TIPS: Record<HubMode, { emoji: string; title: string; text: React.ReactNode }> = {
   reconnaitre: { emoji: '🧠', title: 'Astuce', text: <>Dans le nom d'un angle, la lettre <strong>du milieu</strong> est toujours le sommet : dans <Hat>ABC</Hat>, c'est B.</> },
   mesurer: { emoji: '🧠', title: 'Le piège du rapporteur', text: <>Il y a deux graduations. Avant de lire, regarde si l'angle est <strong>aigu</strong> ou <strong>obtus</strong> : ta mesure doit être cohérente !</> },
   construire: { emoji: '🧠', title: 'Vérifie toujours', text: <>Une fois l'angle tracé, regarde-le : un angle de 40° doit être aigu, un angle de 130° doit être obtus.</> },
+  bissectrice: { emoji: '🧠', title: 'Astuce', text: <>Vérifie à vue d'œil : la bissectrice passe <strong>à l'intérieur</strong> de l'angle et les deux moitiés ont la même ouverture.</> },
   types: { emoji: '🧠', title: 'Astuce', text: <>Supplémentaires parle des <strong>mesures</strong> (somme 180°) ; adjacents et opposés parlent de la <strong>position</strong>.</> },
 };
 
@@ -990,6 +992,19 @@ export function AnglesHub({ accent }: { accent: string; accentSecondary?: string
         build={buildTypes}
         themeFor={(ex) => TYPES_THEMES[ex.kind]}
         renderCard={renderTypesCard}
+      />
+    );
+  }
+  if (mode === 'bissectrice') {
+    return (
+      <VividPage<BisEx>
+        key={mode}
+        accent={accent}
+        hero={<BissectriceHero onBack={back} />}
+        tip={TIPS[mode]}
+        build={buildBissectrice}
+        themeFor={(ex) => BIS_THEMES[ex.kind]}
+        renderCard={renderBisCard}
       />
     );
   }
