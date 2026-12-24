@@ -3,8 +3,9 @@ import { ModeCard } from './FractionsHub';
 import { DecimauxHub } from './DecimauxHub';
 import { DecimauxReperageHub } from './DecimauxReperageHub';
 import { DecimauxCompareHub } from './DecimauxCompareHub';
+import { CalculsPage } from './Calculs6eme';
 
-type TopMode = 'ecriture' | 'reperage' | 'comparer' | null;
+type TopMode = 'ecriture' | 'reperage' | 'comparer' | 'additionner' | 'multiplier' | null;
 
 const TOP_MODES: { id: Exclude<TopMode, null>; label: string; icon: string; desc: string }[] = [
   {
@@ -25,6 +26,18 @@ const TOP_MODES: { id: Exclude<TopMode, null>; label: string; icon: string; desc
     icon: '<>',
     desc: '2 sous-quiz · Comparer et ranger · Encadrer et intercaler des nombres décimaux',
   },
+  {
+    id: 'additionner',
+    label: 'Nombres décimaux : additionner et soustraire',
+    icon: '+−',
+    desc: '6 exercices · poser en colonnes, regrouper, problèmes',
+  },
+  {
+    id: 'multiplier',
+    label: 'Nombres décimaux : multiplier',
+    icon: '×',
+    desc: '7 exercices · × 10, 100, 0,1…, placer la virgule, regrouper, problèmes',
+  },
 ];
 
 export function DecimauxParentHub({ accent, accentSecondary }: { accent: string; accentSecondary?: string }) {
@@ -37,6 +50,16 @@ export function DecimauxParentHub({ accent, accentSecondary }: { accent: string;
           <ModeCard key={m.id} label={m.label} icon={m.icon} desc={m.desc} accent={accent} onClick={() => setTopMode(m.id)} />
         ))}
       </div>
+    );
+  }
+
+  if (topMode === 'additionner' || topMode === 'multiplier') {
+    return (
+      <CalculsPage
+        mode={topMode}
+        accent={accent}
+        onBack={() => { setTopMode(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+      />
     );
   }
 
