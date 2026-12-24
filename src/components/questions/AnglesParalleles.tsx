@@ -85,10 +85,12 @@ const atX = (p: P, d: number, x: number): P => {
 };
 
 /** Two lines cut by a secant (figure of the course). */
-function TwoLinesFigure({ geo, marks = [], numbers = false, letters, pickable, maxWidth = 400 }: {
+export function TwoLinesFigure({ geo, marks = [], numbers = false, letters, pickable, maxWidth = 400, children }: {
   geo: Geo; marks?: Mark[]; numbers?: boolean; letters?: PairsEx['letters'];
   pickable?: { onPick: (s: Sector) => void; disabled: boolean; color: string };
   maxWidth?: number;
+  /** Extra SVG drawn on top (measures…). */
+  children?: React.ReactNode;
 }) {
   const { th1, th2, tau, A, B } = geo;
   const lineEnds = (V: P, th: number) => ({ l: atX(V, th, 20), r: atX(V, th, 340) });
@@ -114,6 +116,7 @@ function TwoLinesFigure({ geo, marks = [], numbers = false, letters, pickable, m
           <Label p={B} from={dirPt(B, tau + 90, 8)} text={letters.B} gap={13} />
         </>
       )}
+      {children}
     </svg>
   );
 }
