@@ -8,6 +8,8 @@ import { ParallelesHero, renderParallelesCard, themeForParalleles } from './Angl
 import { buildParalleles, type ParaEx } from './anglesParallelesData';
 import { ProprietesHero, renderProprietesCard, themeForProprietes } from './AnglesProprietes';
 import { buildProprietes, type PropEx } from './anglesProprietesData';
+import { ExpressStage } from './ExpressStage';
+import { goToExercises } from './MiniGameKit';
 
 type Mode = 'rappels' | 'alternes' | 'proprietes';
 
@@ -54,7 +56,7 @@ export function AnglesHub5eme({ accent }: { accent: string; accentSecondary?: st
       <VividPage<PropEx>
         key={mode}
         accent={accent}
-        hero={<ProprietesHero onBack={back} />}
+        hero={<><ExpressStage onBack={back} onStart={goToExercises} /><ProprietesHero onBack={back} /></>}
         tip={TIPS.proprietes}
         build={buildProprietes}
         themeFor={themeForProprietes}
