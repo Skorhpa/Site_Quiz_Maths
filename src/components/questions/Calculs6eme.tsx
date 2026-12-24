@@ -4,6 +4,11 @@ import {
   type AnswerState, type CardTheme, type HeroStep,
 } from './ProportionnaliteVividKit';
 import { Choices, setAt } from './AnglesTypes';
+import { AbyssesStage } from './AbyssesStage';
+import { ChenilleStage } from './ChenilleStage';
+import { FuseeStage } from './FuseeStage';
+import { ManchotStage } from './ManchotStage';
+import { goToExercises } from './MiniGameKit';
 import {
   buildAddSub, buildMultiply, buildRegles, buildVocabulaire, fr, parseNum, same,
   type AlignEx, type CalcEx, type FirstOpEx, type PosedEx, type RowsEx, type TableEx,
@@ -427,24 +432,30 @@ const RAPPELS: Record<CalcMode, Rappel> = {
   },
 };
 
+/** Mini-jeu d'ouverture de chaque sous-quiz, au-dessus du rappel. */
+const GAMES = { vocabulaire: ManchotStage, regles: AbyssesStage, additionner: FuseeStage, multiplier: ChenilleStage } satisfies Record<CalcMode, unknown>;
+
 export function CalculsPage({ mode, accent, onBack }: { mode: CalcMode; accent: string; onBack: () => void }) {
-  const r = RAPPELS[mode];
+  const r = RAPPELS[mode], Game = GAMES[mode];
   return (
     <VividPage<CalcEx>
       key={mode}
       accent={accent}
       hero={
-        <VividHero
-          onBack={onBack}
-          crumbs={[{ label: r.crumbs[0], color: C.green }, { label: r.crumbs[1], color: C.violet }]}
-          title={r.title}
-          intro={r.intro}
-          steps={r.steps}
-          videos={[]}
-          extraVideo={{ src: `/videos/${r.video.base}_web.mp4`, poster: `/videos/${r.video.base}_apercu.jpg`, title: r.video.title }}
-          illusTitle={r.illusTitle}
-          illus={r.illus}
-        />
+        <>
+          <Game onBack={onBack} onStart={goToExercises} />
+          <VividHero
+            onBack={onBack}
+            crumbs={[{ label: r.crumbs[0], color: C.green }, { label: r.crumbs[1], color: C.violet }]}
+            title={r.title}
+            intro={r.intro}
+            steps={r.steps}
+            videos={[]}
+            extraVideo={{ src: `/videos/${r.video.base}_web.mp4`, poster: `/videos/${r.video.base}_apercu.jpg`, title: r.video.title }}
+            illusTitle={r.illusTitle}
+            illus={r.illus}
+          />
+        </>
       }
       tip={r.tip}
       build={r.build}
