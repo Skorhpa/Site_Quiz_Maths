@@ -323,6 +323,21 @@ behind a single boolean check. Don't refactor it away.
    the right one, leave one blank, click "Tout corriger", click "Recommencer",
    click "Nouvelle série". All must behave per the rules above.
 
+### Défi du jour (required for 5ᵉ and 6ᵉ)
+
+The « Défi du jour » does **not** read the quizzes: it draws from its own bank of
+short multiple-choice questions,
+[`src/components/questions/defiData.ts`](src/components/questions/defiData.ts).
+So every new quiz, sub-quiz or course part on 5ᵉ or 6ᵉ **must also add its
+questions there**, in the same change, without being asked:
+
+- new topic → a new theme in `THEMES[<level>]` (`href` = the topic `id`);
+- new part of an existing topic → new entries in that theme's `make`. If the part
+  records missed notions (`progression.ts`), add its key to the theme's `subs`.
+
+Each question must be answerable in about ten seconds, and its wrong options must
+differ from the right one in value, not only in writing.
+
 ---
 
 ## Adding a new level
