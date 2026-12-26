@@ -7,10 +7,12 @@ import { relatifsHub5emeQuiz } from './relatifs';
 import { proportionnaliteHub5emeQuiz } from './proportionnalite';
 import { symetrieCentraleHub5emeQuiz } from './symetrie-centrale';
 import { anglesHub5emeQuiz } from './angles';
+import { calculLitteralHub5emeQuiz } from './calcul-litteral';
 
 export const topics: Topic[] = [
   fractionsHub5emeQuiz,
   calculsHub5emeQuiz,
+  calculLitteralHub5emeQuiz,
   arithHub5emeQuiz,
   tablesHub5emeQuiz,
   relatifsHub5emeQuiz,
