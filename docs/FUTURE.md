@@ -5,8 +5,12 @@ This file is the **parking lot for deferred features and dormant architecture**
 a trigger condition is met. See `CLAUDE.md` → "About `docs/FUTURE.md`" for the
 full convention.
 
-The current site is **frontend-only** and **stateless** — every visitor gets a
-fresh quiz each time. The architecture leaves room for the following features
+The current site is **frontend-only**: every visitor gets a fresh quiz each time.
+The only memory is in the browser (`src/components/questions/progression.ts`):
+notions missed on the tabbed sub-quizzes (6ᵉ calculs and décimaux, 5ᵉ calcul
+littéral) and the « Défi du jour » streak. The défi (5ᵉ and 6ᵉ only) has its own question bank,
+`src/components/questions/defiData.ts`: a new theme on a level needs an entry there; 4ᵉ and 3ᵉ need a
+`THEMES` list, a `defi.ts` quiz and a renderer kind. Full progress tracking is still parked. The architecture leaves room for the following features
 without rewriting:
 
 ## 0. Multi-level navigation (built, dormant — flips on automatically)

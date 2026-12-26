@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { ModeCard } from './ModeCard';
 import {
-  C, CardFooter, CardShell, Good, Inp, Scene, StepsCorrection, VividHero, VividPage, YesNo,
-  type AnswerState, type CardTheme, type HeroStep,
+  C, CardFooter, CardShell, Good, Inp, Retry, Scene, cardResult, StepsCorrection, VividHero, VividPage, YesNo,
+  type AnswerState, type CardResult, type CardTheme, type HeroStep,
 } from './ProportionnaliteVividKit';
 import { Choices, setAt } from './AnglesTypes';
 import { ChatStage } from './ChatStage';
 import { LamaStage } from './LamaStage';
-import { goToExercises } from './MiniGameKit';
 import { NinjaStage } from './NinjaStage';
 import {
   buildEcrire, buildEvaluer, buildTester, fr, normExpr, parseSigned,
@@ -19,7 +18,7 @@ interface CardProps<E> {
   exercise: E;
   theme: CardTheme;
   answer: AnswerState;
-  onSubmit: (ok: boolean) => void;
+  onSubmit: (ok: boolean, result?: CardResult) => void;
 }
 
 const th = (color: string, icon: string, deco: string, tag: string, title: string, short: string, stars: number): CardTheme =>
@@ -54,7 +53,7 @@ const mark = (ok: boolean) => <strong style={{ color: ok ? 'var(--correct)' : 'v
 
 // ── Cards ────────────────────────────────────────────────────────────────────
 
-function rowOk(row: LitRow, value: string): boolean {
+export function rowOk(row: LitRow, value: string): boolean {
   if (row.options) return value === row.answer;
   if (row.accept) {
     const xIsTimes = !row.accept.some((a) => a.includes('x'));
@@ -64,35 +63,65 @@ function rowOk(row: LitRow, value: string): boolean {
   return n !== null && Math.abs(n - parseSigned(row.answer)!) < 1e-7;
 }
 
+/** Message propre à une erreur d'écriture classique, s'il y en a une. */
+function diagnose(row: LitRow, value: string): string | undefined {
+  if (!row.accept) return undefined;
+  const v = normExpr(value), expected = normExpr(row.answer);
+  if (/^1[a-z]/.test(v)) return 'On n’écrit pas 1 devant une lettre.';
+  if (/^0[a-z]/.test(v)) return 'Un produit dont un facteur est 0 vaut 0.';
+  if (/[a-z]\d/.test(v)) return 'Le nombre s’écrit devant la lettre.';
+  if (expected.includes('²') && /^2[a-z]$/.test(v)) return 'a × a n’est pas 2 × a : c’est un carré.';
+  if (v.includes('×') && !expected.includes('×') && !row.answer.includes('πr')) return 'Il reste un signe × que l’on peut supprimer.';
+  return undefined;
+}
+
 function RowsCard({ index, exercise, theme, answer, onSubmit }: CardProps<RowsEx>) {
   const { rows } = exercise;
   const [vals, setVals] = useState<string[]>(() => rows.map(() => ''));
   const [missing, setMissing] = useState(false);
+  /** Résultat du premier essai, tant que le second est en cours. */
+  const [first, setFirst] = useState<boolean[] | null>(null);
   const disabled = answer.status !== 'pending';
   const oks = rows.map((r, i) => rowOk(r, vals[i]!));
+  /** Au second essai, les réponses justes sont bloquées ; un Oui / Non raté ne se rejoue pas. */
+  const retriable = (i: number) => !first?.[i] && rows[i]!.options?.length !== 2;
+  /** Indices généraux des lignes à refaire, chacun une seule fois. */
+  const hints = [...new Set(rows.flatMap((r, i) => (first && retriable(i) && r.hint ? [r.hint] : [])))];
   const validate = () => {
     if (vals.some((v) => v.trim() === '')) { setMissing(true); return; }
-    onSubmit(oks.every(Boolean));
+    if (!first && rows.some((r, i) => !oks[i] && r.options?.length !== 2)) { setFirst(oks); setMissing(false); return; }
+    onSubmit(oks.every(Boolean), cardResult(oks, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div className="ag-rows">
-        {rows.map((r, i) => (
-          <div key={i} className="ag-row">
-            <span className="ag-row-name">{r.prompt}</span>
-            {r.options ? (
-              <Choices options={r.options.map((o) => ({ id: o, label: o }))} value={vals[i] || null} onChange={(v) => setVals(setAt(i, v as string))} disabled={disabled} expected={r.answer} color={theme.color} />
-            ) : (
-              <span className="ag-deg">
-                <Inp value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={disabled} color={theme.color} label={r.prompt} wide={!!r.accept} signed />
-                {r.after && <span>{r.after}</span>}
-                {disabled && mark(oks[i]!)}
-              </span>
-            )}
-          </div>
-        ))}
+        {rows.map((r, i) => {
+          const locked = disabled || (!!first && !retriable(i));
+          const flagged = !disabled && !!first && !first[i];
+          return (
+            <div key={i} className="ag-row">
+              <span className="ag-row-name">{r.prompt}</span>
+              {r.options ? (
+                <Choices
+                  options={r.options.map((o) => ({ id: o, label: o }))} value={vals[i] || null} onChange={(v) => setVals(setAt(i, v as string))}
+                  disabled={locked} expected={r.answer} color={theme.color}
+                />
+              ) : (
+                <span className="ag-deg">
+                  <Inp value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={locked} color={theme.color} label={r.prompt} wide={!!r.accept} signed />
+                  {r.after && <span>{r.after}</span>}
+                  {disabled && mark(oks[i]!)}
+                </span>
+              )}
+              {!disabled && first?.[i] && mark(true)}
+              {flagged && mark(false)}
+              {flagged && retriable(i) && diagnose(r, vals[i]!) && <span className="pv-hint">💡 {diagnose(r, vals[i]!)}</span>}
+            </div>
+          );
+        })}
       </div>
+      {!disabled && first && <Retry>{hints.map((h) => <span key={h}>💡 {h}</span>)}</Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Réponds à toutes les questions." />
       {disabled && <StepsCorrection color={theme.color} steps={rows.map((r) => <>{r.explain}</>)} />}
     </CardShell>
@@ -100,6 +129,7 @@ function RowsCard({ index, exercise, theme, answer, onSubmit }: CardProps<RowsEx
 }
 
 function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<TableEx>) {
+  const [first, setFirst] = useState<boolean[][] | null>(null);
   const { values, lines, letter, solution } = exercise;
   const [vals, setVals] = useState<string[][]>(() => lines.map(() => values.map(() => '')));
   const [found, setFound] = useState<string | null>(null);
@@ -108,10 +138,13 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
   const oks = lines.map((l, i) => l.results.map((r, j) => parseSigned(vals[i]![j]!) === r));
   const validate = () => {
     if (vals.some((r) => r.some((v) => v.trim() === '')) || (solution !== undefined && found === null)) { setMissing(true); return; }
-    onSubmit(oks.every((r) => r.every(Boolean)) && (solution === undefined || found === String(solution)));
+    const marks = [...oks.flat(), ...(solution === undefined ? [] : [found === String(solution)])];
+    const all = marks.every(Boolean);
+    if (!first && !all) { setFirst(oks); setMissing(false); return; }
+    onSubmit(all, cardResult(marks, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div style={{ overflowX: 'auto' }}>
         <table className="ag-table">
@@ -123,10 +156,10 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
               <tr key={l.label}>
                 <th>{l.label}</th>
                 {values.map((v, j) => (
-                  <td key={v} style={disabled ? { background: oks[i]![j] ? 'rgba(74,222,128,0.16)' : 'rgba(248,113,113,0.16)' } : undefined}>
+                  <td key={v} style={disabled || first ? { background: (disabled ? oks : first!)[i]![j] ? 'rgba(74,222,128,0.16)' : 'rgba(248,113,113,0.16)' } : undefined}>
                     <input
                       type="text" className="pv-inp" style={{ '--pv-c': theme.color } as React.CSSProperties}
-                      value={vals[i]![j]} disabled={disabled} aria-label={`${l.label} pour ${letter} = ${v}`}
+                      value={vals[i]![j]} disabled={disabled || !!first?.[i]![j]} aria-label={`${l.label} pour ${letter} = ${v}`}
                       onChange={(e) => setVals(setAt(i, vals[i]!.map((x, n) => (n === j ? e.target.value : x))))}
                     />
                   </td>
@@ -142,6 +175,11 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
           <Choices options={values.map((v) => ({ id: String(v), label: fr(v) }))} value={found} onChange={setFound} disabled={disabled} expected={String(solution)} color={theme.color} />
         </div>
       )}
+      {!disabled && first && (
+        <Retry>
+          <span>💡 {theme === THEMES.squares ? 'n² veut dire n × n, pas 2 × n.' : 'Récris chaque expression avec ses signes ×, puis remplace la lettre par le nombre de la colonne.'}</span>
+        </Retry>
+      )}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Remplis toutes les cases et réponds à la question." />
       {disabled && (
         <StepsCorrection
@@ -156,6 +194,7 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
 
 function TestCard({ index, exercise, theme, answer, onSubmit }: CardProps<TestEx>) {
   const { items } = exercise;
+  const [first, setFirst] = useState<{ left: boolean; right: boolean; verdict: boolean }[] | null>(null);
   const [left, setLeft] = useState<string[]>(() => items.map(() => ''));
   const [right, setRight] = useState<string[]>(() => items.map(() => ''));
   const [verdict, setVerdict] = useState<(boolean | null)[]>(() => items.map(() => null));
@@ -166,18 +205,22 @@ function TestCard({ index, exercise, theme, answer, onSubmit }: CardProps<TestEx
   const okR = items.map((it, i) => parseSigned(right[i]!) === it.right);
   const validate = () => {
     if ([...left, ...right].some((v) => v.trim() === '') || verdict.some((v) => v === null)) { setMissing(true); return; }
-    onSubmit(items.every((_, i) => okL[i] && okR[i] && verdict[i] === isTrue[i]));
+    const marks = items.map((_, i) => ({ left: okL[i]!, right: okR[i]!, verdict: verdict[i] === isTrue[i] }));
+    // un Oui / Non ne se rejoue que si un calcul était faux
+    if (!first && marks.some((m) => !m.left || !m.right)) { setFirst(marks); setMissing(false); return; }
+    const flat = marks.flatMap((m) => [m.left, m.right, m.verdict]);
+    onSubmit(flat.every(Boolean), cardResult(flat, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div className="ag-rows">
         {items.map((it, i) => (
           <div key={i} className="ag-cell" style={{ alignItems: 'center' }}>
             <div className="ag-row-name">L’égalité <strong>{it.equality}</strong> pour <strong>{it.when}</strong></div>
             <div className="ag-row" style={{ justifyContent: 'center' }}>
-              <span className="ag-deg">Membre de gauche : <Inp value={left[i]!} onChange={(v) => setLeft(setAt(i, v))} disabled={disabled} color={theme.color} label={`Membre de gauche pour ${it.when}`} signed />{disabled && mark(okL[i]!)}</span>
-              <span className="ag-deg">Membre de droite : <Inp value={right[i]!} onChange={(v) => setRight(setAt(i, v))} disabled={disabled} color={theme.color} label={`Membre de droite pour ${it.when}`} signed />{disabled && mark(okR[i]!)}</span>
+              <span className="ag-deg">Membre de gauche : <Inp value={left[i]!} onChange={(v) => setLeft(setAt(i, v))} disabled={disabled || !!first?.[i]!.left} color={theme.color} label={`Membre de gauche pour ${it.when}`} signed />{disabled ? mark(okL[i]!) : first && mark(first[i]!.left)}</span>
+              <span className="ag-deg">Membre de droite : <Inp value={right[i]!} onChange={(v) => setRight(setAt(i, v))} disabled={disabled || !!first?.[i]!.right} color={theme.color} label={`Membre de droite pour ${it.when}`} signed />{disabled ? mark(okR[i]!) : first && mark(first[i]!.right)}</span>
             </div>
             <div className="ag-row" style={{ justifyContent: 'center' }}>
               <span className="ag-row-name">L’égalité est-elle vraie ?</span>
@@ -186,6 +229,7 @@ function TestCard({ index, exercise, theme, answer, onSubmit }: CardProps<TestEx
           </div>
         ))}
       </div>
+      {!disabled && first && <Retry><span>💡 Calcule chaque membre de son côté : remplace la lettre par le nombre, puis fais les multiplications avant les additions et les soustractions.</span></Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Remplis les deux membres et réponds par Oui ou Non." />
       {disabled && (
         <StepsCorrection
@@ -198,6 +242,10 @@ function TestCard({ index, exercise, theme, answer, onSubmit }: CardProps<TestEx
     </CardShell>
   );
 }
+
+/** Nombre de questions notées dans une mission. */
+const questionsOf = (ex: LitEx) =>
+  ex.kind === 'rows' ? ex.rows.length : ex.kind === 'table' ? ex.values.length * ex.lines.length + (ex.solution === undefined ? 0 : 1) : ex.items.length * 3;
 
 export function renderLitCard(ex: LitEx, i: number, p: Omit<CardProps<unknown>, 'index' | 'exercise'>) {
   switch (ex.kind) {
@@ -341,12 +389,7 @@ export function CalculLitteralHub5eme({ accent }: { accent: string; accentSecond
     setMode(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  return (
-    <VividPage<LitEx>
-      key={mode}
-      accent={accent}
-      hero={<>
-        <Game onBack={back} onStart={goToExercises} />
+  const lesson = (
         <VividHero
           onBack={back}
           crumbs={[{ label: 'Calcul littéral', color: C.magenta }, { label: s.label, color: C.violet }]}
@@ -372,7 +415,14 @@ export function CalculLitteralHub5eme({ accent }: { accent: string; accentSecond
             </div>
           }
         />
-      </>}
+  );
+  return (
+    <VividPage<LitEx>
+      key={mode}
+      accent={accent}
+      tabs={{ game: (goTrain) => <Game onBack={back} onStart={goTrain} />, lesson, onBack: back }}
+      questionsOf={questionsOf}
+      notionOf={(ex) => `${mode}:${ex.theme}`}
       tip={s.tip}
       build={s.build}
       themeFor={(ex) => THEMES[ex.theme]!}

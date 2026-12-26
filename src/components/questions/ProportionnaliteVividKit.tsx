@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtNum } from './ProportionnaliteHub';
+import { recordNotion } from './progression';
 
 /**
  * Shared building blocks for the redesigned 6ème « Proportionnalité » pages (classes prefixed `pv-` in global.css):
@@ -9,7 +10,22 @@ import { fmtNum } from './ProportionnaliteHub';
 export interface AnswerState {
   status: 'pending' | 'correct' | 'wrong' | 'revealed';
   resetKey: number;
+  /** Pages notées à la question : réponses justes et étoiles gagnées sur la mission. */
+  result?: CardResult;
 }
+
+export interface CardResult { good: number; total: number; stars: number }
+
+/** Étoiles d'une mission : 3 si tout est juste du premier coup, 2 après un second essai, 1 à partir de la moitié. */
+export const cardResult = (oks: boolean[], retried: boolean): CardResult => {
+  const good = oks.filter(Boolean).length, total = oks.length;
+  return { good, total, stars: good === total ? (retried ? 2 : 3) : good * 2 >= total ? 1 : 0 };
+};
+
+/** Bandeau du second essai. */
+export const Retry = ({ children }: { children?: React.ReactNode }) => (
+  <div className="pv-retry" role="status"><strong>Presque ! Tu as un second essai.</strong>{children}</div>
+);
 
 export const emptyAnswer = (): AnswerState => ({ status: 'pending', resetKey: 0 });
 export const isBlank = (v: string) => v.trim() === '';
@@ -101,10 +117,11 @@ export function Tip({ color, children }: { color: string; children: React.ReactN
   return <span className="pv-tip" style={{ background: `${color}1f`, color }}>{children}</span>;
 }
 
-export function CardShell({ index, theme, status, children }: {
+export function CardShell({ index, theme, status, result, children }: {
   index: number;
   theme: CardTheme;
   status: AnswerState['status'];
+  result?: CardResult;
   children: React.ReactNode;
 }) {
   const done = status !== 'pending';
@@ -129,17 +146,19 @@ export function CardShell({ index, theme, status, children }: {
           <div className="pv-eyebrow" style={{ color: theme.color }}>Mission {index + 1} · {theme.tag}</div>
           <h3 className="pv-card-title">{theme.title}</h3>
         </div>
-        <div className="pv-stars" style={{ color: theme.color }} title={`Difficulté ${theme.stars}/3`}>
-          {'★'.repeat(theme.stars)}<span style={{ opacity: 0.3 }}>{'★'.repeat(3 - theme.stars)}</span>
+        <div className="pv-stars" style={{ color: result ? C.orange : theme.color }} title={result ? `${result.stars} étoile(s) gagnée(s) sur 3` : `Difficulté ${theme.stars}/3`}>
+          {'★'.repeat(result?.stars ?? theme.stars)}<span style={{ opacity: 0.3 }}>{'★'.repeat(3 - (result?.stars ?? theme.stars))}</span>
         </div>
         {done && (
           <span
             className="pv-badge"
             style={ok
               ? { background: 'rgba(74,222,128,0.16)', color: 'var(--correct)' }
-              : { background: 'rgba(248,113,113,0.16)', color: 'var(--wrong)' }}
+              : result && result.good > 0
+                ? { background: `${C.orange}29`, color: C.orange }
+                : { background: 'rgba(248,113,113,0.16)', color: 'var(--wrong)' }}
           >
-            {ok ? '✓ Réussi' : '✗ À revoir'}
+            {result ? `${ok ? '✓ ' : ''}${result.good}/${result.total}` : ok ? '✓ Réussi' : '✗ À revoir'}
           </span>
         )}
       </header>
@@ -658,7 +677,8 @@ function ScoreRing({ correct, wrong, total }: { correct: number; wrong: number; 
   );
 }
 
-function Sidebar({ stats, themes, statuses, onReset, onNew, tip }: {
+function Sidebar({ stats, themes, statuses, partial, onReset, onNew, tip }: {
+  partial: boolean[];
   stats: { correct: number; wrong: number; answered: number; total: number };
   themes: CardTheme[];
   statuses: AnswerState['status'][];
@@ -692,8 +712,8 @@ function Sidebar({ stats, themes, statuses, onReset, onNew, tip }: {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {themes.map((t, i) => {
             const st = statuses[i] ?? 'pending';
-            const mark = st === 'correct' ? '✓' : st === 'pending' ? String(i + 1) : '✗';
-            const markBg = st === 'correct' ? '#4ADE80' : st === 'pending' ? t.color : '#F87171';
+            const mark = st === 'correct' ? '✓' : st === 'pending' ? String(i + 1) : partial[i] ? '◐' : '✗';
+            const markBg = st === 'correct' ? '#4ADE80' : st === 'pending' ? t.color : partial[i] ? C.orange : '#F87171';
             return (
               <button key={i} type="button" className="pv-map-item" onClick={() => jump(i)} style={{ borderColor: `${t.color}44` }}>
                 <span className="pv-letter" style={{ background: markBg }}>{mark}</span>
@@ -724,14 +744,34 @@ function Sidebar({ stats, themes, statuses, onReset, onNew, tip }: {
 
 // ── Page shell ────────────────────────────────────────────────────────────────
 
-export function VividPage<T>({ accent, hero, tip, build, themeFor, renderCard }: {
+type Tab = 'game' | 'lesson' | 'train';
+const TABS: { id: Tab; icon: string; label: string }[] = [
+  { id: 'game', icon: '🎮', label: 'Jouer' },
+  { id: 'lesson', icon: '📖', label: 'Comprendre' },
+  { id: 'train', icon: '✏️', label: 'S’entraîner' },
+];
+
+export function VividPage<T>({ accent, hero, tabs, questionsOf, notionOf, tip, build, themeFor, renderCard }: {
   accent: string;
-  hero: React.ReactNode;
+  hero?: React.ReactNode;
+  /** Découpe la page en onglets « Jouer », « Comprendre » et « S'entraîner » (à la place de `hero`). */
+  tabs?: { game: (goTrain: () => void) => React.ReactNode; lesson: React.ReactNode; onBack: () => void };
+  /** Si fourni, le score se compte question par question et non mission par mission. */
+  questionsOf?: (ex: T) => number;
+  /** Notion travaillée par une mission : mémorisée pour le défi du jour. */
+  notionOf?: (ex: T) => string;
   tip: { emoji: string; title: string; text: React.ReactNode };
   build: () => T[];
   themeFor: (ex: T, i: number, all: T[]) => CardTheme;
-  renderCard: (ex: T, i: number, p: { theme: CardTheme; answer: AnswerState; onSubmit: (ok: boolean) => void }) => React.ReactNode;
+  renderCard: (ex: T, i: number, p: { theme: CardTheme; answer: AnswerState; onSubmit: (ok: boolean, result?: CardResult) => void }) => React.ReactNode;
 }) {
+  const [tab, setTab] = useState<Tab>('game');
+  const shellRef = useRef<HTMLDivElement>(null);
+  const openTab = (next: Tab) => {
+    shellRef.current?.querySelectorAll('video').forEach((v) => v.pause());
+    setTab(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const [exercises, setExercises] = useState<T[]>(() => build());
   const [answers, setAnswers] = useState<AnswerState[]>(() => exercises.map(() => emptyAnswer()));
   const [seriesKey, setSeriesKey] = useState(0);
@@ -746,9 +786,10 @@ export function VividPage<T>({ accent, hero, tip, build, themeFor, renderCard }:
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const submit = (i: number, ok: boolean) => {
+  const submit = (i: number, ok: boolean, result?: CardResult) => {
     if (answers[i]?.status !== 'pending') return;
-    setAnswers((prev) => prev.map((a, idx) => (idx === i ? { ...a, status: ok ? 'correct' : 'wrong' } : a)));
+    if (notionOf) recordNotion(notionOf(exercises[i]!), result ? result.stars === 3 : ok);
+    setAnswers((prev) => prev.map((a, idx) => (idx === i ? { ...a, status: ok ? 'correct' : 'wrong', result } : a)));
   };
 
   const resetErrors = () => {
@@ -765,8 +806,20 @@ export function VividPage<T>({ accent, hero, tip, build, themeFor, renderCard }:
     return { correct, wrong, answered, total: exercises.length };
   }, [answers, exercises.length]);
 
+  /** Ce que comptent le compteur et le score : les questions si elles sont notées, sinon les missions. */
+  const score = useMemo(() => {
+    if (!questionsOf) return stats;
+    let correct = 0, answered = 0, total = 0;
+    exercises.forEach((ex, i) => {
+      const n = questionsOf(ex), result = answers[i]?.result;
+      total += n;
+      if (result) { correct += result.good; answered += n; }
+    });
+    return { correct, wrong: answered - correct, answered, total };
+  }, [answers, exercises, stats]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const finished = stats.answered === stats.total && stats.total > 0;
-  const pct = stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0;
+  const pct = score.total > 0 ? Math.round((score.correct / score.total) * 100) : 0;
   const starCount = pct === 100 ? 3 : pct >= 70 ? 2 : pct >= 50 ? 1 : 0;
 
   useEffect(() => {
@@ -774,15 +827,33 @@ export function VividPage<T>({ accent, hero, tip, build, themeFor, renderCard }:
   }, [finished]);
 
   return (
-    <div className="pv-shell">
+    <div className="pv-shell" ref={shellRef}>
       {hero}
+      {tabs && (
+        <>
+          <div className="pv-tabs">
+            <button type="button" className="pv-back" onClick={tabs.onBack}>← Retour</button>
+            <div role="tablist" aria-label="Parties du sous-quiz">
+              {TABS.map((t) => (
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => openTab(t.id)}>
+                  <span aria-hidden="true">{t.icon}</span> {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {/* les panneaux restent montés : changer d'onglet ne perd ni la partie ni les réponses */}
+          <div className="pv-tab-panel" role="tabpanel" hidden={tab !== 'game'}>{tabs.game(() => openTab('train'))}</div>
+          <div className="pv-tab-panel" role="tabpanel" hidden={tab !== 'lesson'}>{tabs.lesson}</div>
+        </>
+      )}
 
-      <div className="pv-layout">
+      <div className="pv-layout" hidden={!!tabs && tab !== 'train'}>
         <aside className="pv-sidebar">
           <Sidebar
-            stats={stats}
+            stats={score}
             themes={themes}
             statuses={answers.map((a) => a.status)}
+            partial={answers.map((a) => !!a.result && a.result.good > 0)}
             onReset={resetErrors}
             onNew={newSeries}
             tip={tip}
@@ -792,7 +863,7 @@ export function VividPage<T>({ accent, hero, tip, build, themeFor, renderCard }:
         <div className="pv-main">
           {exercises.map((ex, i) => (
             <Fragment key={`${seriesKey}-${answers[i]!.resetKey}-${i}`}>
-              {renderCard(ex, i, { theme: themes[i]!, answer: answers[i]!, onSubmit: (ok) => submit(i, ok) })}
+              {renderCard(ex, i, { theme: themes[i]!, answer: answers[i]!, onSubmit: (ok, result) => submit(i, ok, result) })}
             </Fragment>
           ))}
 
@@ -813,10 +884,10 @@ export function VividPage<T>({ accent, hero, tip, build, themeFor, renderCard }:
                 ))}
               </div>
               <p style={{ fontSize: 15, color: 'var(--muted)', margin: '6px 0 18px' }}>
-                Score : {stats.correct} / {stats.total} ({pct}%)
+                Score : {score.correct} / {score.total} ({pct}%)
               </p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button type="button" className="btn-secondary" onClick={resetErrors} disabled={stats.wrong === 0} style={{ borderRadius: 14 }}>
+                <button type="button" className="btn-secondary" onClick={resetErrors} disabled={score.wrong === 0} style={{ borderRadius: 14 }}>
                   ↺ Recommencer les erreurs
                 </button>
                 <button type="button" className="pv-validate" onClick={newSeries} style={{ background: `linear-gradient(135deg, ${C.green}, ${C.blue})` }}>
