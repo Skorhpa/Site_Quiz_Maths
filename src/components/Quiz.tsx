@@ -50,6 +50,7 @@ import { ProbaQuestion } from './questions/ProbaQuestion';
 import { AutomatismesQuestion } from './questions/AutomatismesQuestion';
 import { CalculsHub5eme } from './questions/CalculsHub5eme';
 import { CalculsHub6eme } from './questions/CalculsHub6eme';
+import { CalculLitteralHub5eme } from './questions/CalculLitteralHub5eme';
 import { TablesHub5eme } from './TablesHub5eme';
 import { RelatifsHub } from './questions/RelatifsHub';
 import { GeometrieHub } from './questions/GeometrieHub';
@@ -305,6 +306,8 @@ export default function Quiz({ quiz }: QuizProps) {
         <ExerciseErrorBoundary><FractionsHub5eme accent={quiz.accent} accentSecondary={quiz.accentSecondary} /></ExerciseErrorBoundary>
       ) : quiz.renderer === 'calculs-hub-5eme' ? (
         <ExerciseErrorBoundary><CalculsHub5eme accent={quiz.accent} accentSecondary={quiz.accentSecondary} /></ExerciseErrorBoundary>
+      ) : quiz.renderer === 'calcul-litteral-hub-5eme' ? (
+        <ExerciseErrorBoundary><CalculLitteralHub5eme accent={quiz.accent} accentSecondary={quiz.accentSecondary} /></ExerciseErrorBoundary>
       ) : quiz.renderer === 'calculs-hub-6eme' ? (
         <ExerciseErrorBoundary><CalculsHub6eme accent={quiz.accent} accentSecondary={quiz.accentSecondary} /></ExerciseErrorBoundary>
       ) : quiz.renderer === 'tables-hub-5eme' ? (

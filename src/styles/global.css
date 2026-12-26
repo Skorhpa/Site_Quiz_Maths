@@ -1645,7 +1645,7 @@ div:has(> .mc-card) > :not(.mc-card) { grid-column: 1 / -1; }
 .ag-zoom > svg { margin-bottom: 0; }
 
 /* ── MINI-JEUX D'OUVERTURE (préfixe px-) : Parallèle Express (angles 5ème) ; Virgule spatiale, Méga chenille, Manchot canon,
-   Opération abysses (calculs 6ème) ──
+   Opération abysses (calculs 6ème) ; Sabre ninja, Lama turbo, Chat perché (calcul littéral 5ème) ──
    Nuit en mode sombre, plein jour en mode clair. Les palettes et les machines gardent leur couleur dans les deux modes. */
 /* le bandeau du chapitre laisse la place à la scène (il reste lu par les lecteurs d'écran) */
 .quiz-page:has(.px-stage) .er-header,
@@ -1759,7 +1759,7 @@ div:has(> .mc-card) > :not(.mc-card) { grid-column: 1 / -1; }
 /* Méga chenille : le tableau de numération reprend les cases de Virgule spatiale */
 .cg-stage .px-hud { top: 0; }
 /* la consigne reste lisible devant la chenille géante et l'eau profonde */
-.cg-stage .px-stage-top, .ab-stage .px-stage-top { background: linear-gradient(var(--bg) calc(100% - 26px), transparent); }
+.cg-stage .px-stage-top, .ab-stage .px-stage-top, .lm-stage .px-stage-top { background: linear-gradient(var(--bg) calc(100% - 26px), transparent); }
 .cg-heads { height: 74px; margin-bottom: 6px; }
 .cg-heads span { position: absolute; bottom: 0; left: calc(var(--col) * var(--cw)); width: var(--cw); display: flex; align-items: center; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 13px; line-height: var(--cw); }
 .cg-stage .vs-calc[data-state='idle'] .vs-laser { top: 92px; bottom: 58px; }
@@ -1792,6 +1792,17 @@ button.ab-op:hover { transform: translateY(-2px); }
 .ab-op[data-used='true'] { color: var(--c4); box-shadow: inset 0 -3px 0 var(--c4); border-radius: 0; }
 .ab-guide { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 15px; min-height: 40px; }
 .ab-guide .btn-secondary { padding: 9px 16px; }
+
+/* Sabre ninja, Lama turbo et Chat perché : expression à trancher, formule */
+.nj-count { position: absolute; z-index: 1; top: 0; left: 26px; gap: 12px; margin: 0; padding: 8px 14px; border-radius: 10px; color: var(--text); background: color-mix(in srgb, var(--bg) 82%, transparent); }
+.nj-expr { display: flex; flex-wrap: wrap; align-items: center; font-family: 'DM Mono', monospace; font-weight: 500; font-size: 27px; line-height: 1; }
+.nj-expr span[data-op='true'] { margin: 0 10px; }
+.nj-cross { position: relative; width: 44px; height: 44px; margin: 0 7px; padding: 0; font: inherit; border-radius: 10px; background: var(--surface2); color: var(--text); border: 2px solid var(--c5); }
+.nj-cross:hover:not(:disabled) { background: color-mix(in srgb, var(--c5) 25%, var(--surface2)); }
+.nj-cross[aria-pressed='true'] { background: var(--c5); color: #0F1117; }
+.nj-cross[aria-pressed='true']::after { content: ''; position: absolute; left: 3px; right: 3px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: #0F1117; transform: rotate(-24deg); }
+.nj-cross:disabled { cursor: default; opacity: 0.6; }
+.mn-order .lm-formula { font-family: 'DM Mono', monospace; font-weight: 500; font-size: 30px; line-height: 1.3; margin: 4px 0; }
 
 @media (max-width: 1180px) { .px-stage-top { grid-template-columns: minmax(0, 1fr); } .px-pitch { max-width: 66ch; } }
 @media (max-width: 980px) {
@@ -1831,6 +1842,13 @@ button.ab-op:hover { transform: translateY(-2px); }
   .ab-line { font-size: 20px; min-height: 44px; }
   .ab-name { margin-right: 7px; }
   button.ab-op { margin: 0 3px; }
+  .nj-count { left: 16px; }
+  .nj-stage .px-dial:not(.px-dial-wide) .px-flaps { font-size: 21px; }
+  .nj-expr { font-size: 24px; }
+  .nj-expr span[data-op='true'] { margin: 0 6px; }
+  .nj-cross { margin: 0 4px; }
+  .mn-order .lm-formula { font-size: 25px; }
+  .lm-stage .mn-order p:not(.lm-formula), .ch-stage .mn-order p:not(.lm-formula) { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .px-flap-c, .px-knob, .px-result, .vs-res, .vs-zero { animation: none; }

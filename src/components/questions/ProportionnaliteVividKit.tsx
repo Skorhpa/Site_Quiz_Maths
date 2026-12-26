@@ -555,8 +555,8 @@ export function VividHero({ onBack, crumbs, title, intro, steps, videos, localVi
   videos: { url: string; label: string }[];
   /** A video file served from /public (e.g. an animation with burned-in subtitles). */
   localVideo?: { src: string; poster?: string; title: string };
-  /** Extra course video (full width, max 900 px, loaded on demand). */
-  extraVideo?: { src: string; poster: string; title: string };
+  /** Extra course video(s) (full width, max 900 px, loaded on demand). */
+  extraVideo?: { src: string; poster: string; title: string } | { src: string; poster: string; title: string }[];
   illusTitle: string;
   illus: React.ReactNode;
 }) {
@@ -603,12 +603,12 @@ export function VividHero({ onBack, crumbs, title, intro, steps, videos, localVi
                 <figcaption>🎬 {localVideo.title}</figcaption>
               </figure>
             )}
-            {extraVideo && (
-              <figure className="pv-player" style={{ width: '100%', maxWidth: 900 }}>
-                <video controls preload="none" playsInline poster={extraVideo.poster} src={extraVideo.src} aria-label={extraVideo.title} style={{ width: '100%' }} />
-                <figcaption>🎬 {extraVideo.title}</figcaption>
+            {extraVideo && [extraVideo].flat().map((v) => (
+              <figure key={v.src} className="pv-player" style={{ width: '100%', maxWidth: 900 }}>
+                <video controls preload="none" playsInline poster={v.poster} src={v.src} aria-label={v.title} style={{ width: '100%' }} />
+                <figcaption>🎬 {v.title}</figcaption>
               </figure>
-            )}
+            ))}
             <div className="pv-videos">
               {videos.map((v) => (
                 <a key={v.url} className="pv-video" href={v.url} target="_blank" rel="noopener noreferrer">
