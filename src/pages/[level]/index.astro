@@ -27,6 +27,8 @@ const showLevelTopbar = LEVELS.filter((l) => l.available).length > 1;
 
 const theme = LEVEL_THEME[level.id] ?? { color: '#A78BFA', emoji: '✨' };
 const visible = topics.filter((t) => !(t.available && t.hidden));
+// Le défi du jour a sa propre bannière, au-dessus des catégories.
+const defi = visible.find((t) => t.id === 'defi-du-jour');
 const liveCount = visible.filter((t) => t.available).length;
 
 // Topic cards grouped by category, in a fixed order.
@@ -36,7 +38,7 @@ const CATEGORIES = [
   { id: 'Algèbre', emoji: '🧩', color: '#A78BFA' },
 ];
 const groups = CATEGORIES
-  .map((c) => ({ ...c, topics: visible.filter((t) => t.category === c.id) }))
+  .map((c) => ({ ...c, topics: visible.filter((t) => t !== defi && t.category === c.id) }))
   .filter((g) => g.topics.length > 0);
 
 const TIPS = [
@@ -111,6 +113,17 @@ const DECOS = [
         <p style="color:var(--text);font-size:1.1rem;font-weight:600;margin-bottom:0.5rem;">Ce niveau arrive bientôt !</p>
         <p style="color:var(--muted);font-size:14px;">Les exercices de {level.label} sont en cours de préparation.</p>
       </div>
+    )}
+
+    {defi && (
+      <a class="dj-banner" href={`/${level.id}/${defi.id}`}>
+        <span class="dj-banner-clock" aria-hidden="true"><strong>60</strong>s</span>
+        <span class="dj-banner-text">
+          <span class="dj-banner-title">{defi.title}</span>
+          <span>{defi.description}</span>
+        </span>
+        <span class="dj-banner-go">Relever le défi →</span>
+      </a>
     )}
 
     {topics.length > 0 && (

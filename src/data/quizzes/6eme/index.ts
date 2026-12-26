@@ -1,4 +1,5 @@
 import type { Topic } from '@/types';
+import { defi6emeQuiz } from './defi';
 import { anglesHub6emeQuiz } from './angles';
 import { calculsHub6emeQuiz } from './calculs';
 import { decimauxQuiz } from './decimaux';
@@ -7,6 +8,7 @@ import { proportionnaliteHub6emeQuiz } from './proportionnalite';
 import { tablesHub6emeQuiz } from './tables';
 
 export const topics: Topic[] = [
+  defi6emeQuiz,
   calculsHub6emeQuiz,
   decimauxQuiz,
   geometrieHub6emeQuiz,

@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import {
-  C, CardFooter, CardShell, Good, Inp, Scene, StepsCorrection, VividHero, VividPage,
-  type AnswerState, type CardTheme, type HeroStep,
+  C, CardFooter, CardShell, Good, Inp, Retry, Scene, StepsCorrection, VividHero, VividPage, cardResult,
+  type AnswerState, type CardResult, type CardTheme, type HeroStep,
 } from './ProportionnaliteVividKit';
 import { Choices, setAt } from './AnglesTypes';
 import { AbyssesStage } from './AbyssesStage';
 import { ChenilleStage } from './ChenilleStage';
 import { FuseeStage } from './FuseeStage';
 import { ManchotStage } from './ManchotStage';
-import { goToExercises } from './MiniGameKit';
 import {
   buildAddSub, buildMultiply, buildRegles, buildVocabulaire, fr, parseNum, same,
   type AlignEx, type CalcEx, type FirstOpEx, type PosedEx, type RowsEx, type TableEx,
@@ -19,7 +18,7 @@ interface CardProps<E> {
   exercise: E;
   theme: CardTheme;
   answer: AnswerState;
-  onSubmit: (ok: boolean) => void;
+  onSubmit: (ok: boolean, result?: CardResult) => void;
 }
 
 const th = (color: string, icon: string, deco: string, tag: string, title: string, short: string, stars: number): CardTheme =>
@@ -52,6 +51,34 @@ const THEMES: Record<string, CardTheme> = {
   rental: th(C.violet, '🚗', '€', 'Problème', 'La location de voiture', 'Location', 3),
 };
 
+/** Indice donné avant le second essai, sans la réponse. */
+const HINTS: Record<string, string> = {
+  words: 'Addition → somme, soustraction → différence, multiplication → produit. On additionne des termes, on multiplie des facteurs.',
+  compute: 'Repère le mot somme, différence ou produit : il donne l’opération.',
+  complete: 'Fais les trois opérations avec les deux nombres et regarde laquelle donne le résultat.',
+  translate: 'Somme → +, différence → −, produit → ×.',
+  missing: 'Écris l’opération avec un point d’interrogation à la place du nombre cherché.',
+  leftRight: 'Avec seulement des + et des −, on calcule de la gauche vers la droite.',
+  parentheses: 'Commence par ce qui est entre parenthèses.',
+  priority: 'La multiplication passe avant l’addition et la soustraction.',
+  mix: 'D’abord les parenthèses, puis les multiplications, puis de gauche à droite.',
+  trueFalse: 'Refais le calcul toi-même, la multiplication en premier.',
+  shopping: 'Qu’achète-t-on, et en combien d’exemplaires ? Traduis l’histoire avant de calculer.',
+  align: 'Regarde où se trouvent les deux virgules.',
+  posedAdd: 'Virgule sous la virgule, puis de droite à gauche sans oublier les retenues.',
+  posedSub: 'Ajoute des zéros pour avoir autant de décimales, puis calcule de droite à gauche avec les retenues.',
+  regroupAdd: 'Cherche d’abord les deux termes dont la somme tombe juste.',
+  electricity: 'Cherche-t-on un total ou une partie ? Total → addition, partie → soustraction.',
+  bells: 'Le bronze est la somme des cloches ; le cuivre est ce qui reste quand on enlève l’étain.',
+  tableUp: 'Chaque chiffre prend une place 10, 100 ou 1 000 fois plus grande.',
+  tableDown: 'Multiplier par 0,1 revient à diviser par 10, par 0,01 à diviser par 100.',
+  factor: 'Compare la place du premier chiffre avant et après.',
+  regroupMul: 'Commence par les deux facteurs dont le produit est simple.',
+  comma: 'Calcule un ordre de grandeur pour placer la virgule.',
+  order: 'Arrondis chaque facteur à un nombre simple, puis multiplie.',
+  rental: 'Il y a un prix par jour et un prix par kilomètre : calcule-les séparément.',
+};
+
 const mark = (ok: boolean) => <strong style={{ color: ok ? 'var(--correct)' : 'var(--wrong)' }}>{ok ? '✓' : '✗'}</strong>;
 
 // ── Cards ────────────────────────────────────────────────────────────────────
@@ -62,29 +89,35 @@ function RowsCard({ index, exercise, theme, answer, onSubmit }: CardProps<RowsEx
   const [missing, setMissing] = useState(false);
   const disabled = answer.status !== 'pending';
   const oks = rows.map((r, i) => (r.options ? vals[i] === r.answer : same(parseNum(vals[i]!), parseNum(r.answer)!)));
+  const [first, setFirst] = useState<boolean[] | null>(null);
+  /** Au second essai, les réponses justes sont bloquées ; une réponse à deux choix ratée ne se rejoue pas. */
+  const retriable = (i: number) => !first?.[i] && rows[i]!.options?.length !== 2;
   const validate = () => {
     if (vals.some((v) => v.trim() === '')) { setMissing(true); return; }
-    onSubmit(oks.every(Boolean));
+    if (!first && rows.some((r, i) => !oks[i] && r.options?.length !== 2)) { setFirst(oks); setMissing(false); return; }
+    onSubmit(oks.every(Boolean), cardResult(oks, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div className="ag-rows">
         {rows.map((r, i) => (
           <div key={i} className="ag-row">
             <span className="ag-row-name">{r.prompt}</span>
             {r.options ? (
-              <Choices options={r.options.map((o) => ({ id: o, label: o }))} value={vals[i] || null} onChange={(v) => setVals(setAt(i, v as string))} disabled={disabled} expected={r.answer} color={theme.color} />
+              <Choices options={r.options.map((o) => ({ id: o, label: o }))} value={vals[i] || null} onChange={(v) => setVals(setAt(i, v as string))} disabled={disabled || (!!first && !retriable(i))} expected={r.answer} color={theme.color} />
             ) : (
               <span className="ag-deg">
-                <Inp value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={disabled} color={theme.color} label={r.prompt} />
+                <Inp value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={disabled || (!!first && !retriable(i))} color={theme.color} label={r.prompt} />
                 {r.after && <span>{r.after}</span>}
                 {disabled && mark(oks[i]!)}
               </span>
             )}
+            {!disabled && first && mark(first[i]!)}
           </div>
         ))}
       </div>
+      {!disabled && first && <Retry><span>💡 {HINTS[exercise.theme]}</span></Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Réponds à toutes les questions." />
       {disabled && <StepsCorrection color={theme.color} steps={rows.map((r) => <>{r.explain}</>)} />}
     </CardShell>
@@ -97,8 +130,8 @@ const parts = (x: number): [string, string] => {
   return [i!, d];
 };
 
-function Posed({ item, value, onChange, disabled, color }: {
-  item: PosedEx['items'][number]; value: string[]; onChange: (v: string[]) => void; disabled: boolean; color: string;
+function Posed({ item, value, onChange, disabled, locked, color }: {
+  item: PosedEx['items'][number]; value: string[]; onChange: (v: string[]) => void; disabled: boolean; locked: boolean; color: string;
 }) {
   const all = [...item.nums, item.result].map(parts);
   const wi = Math.max(...all.map((p) => p[0].length));
@@ -129,7 +162,7 @@ function Posed({ item, value, onChange, disabled, color }: {
               k === wi ? <td key="c" style={{ fontSize: 18 }}>,</td> : null,
               <td key={k} style={{ padding: 1 }}>
                 <input
-                  inputMode="numeric" maxLength={1} value={v} disabled={disabled} aria-label={`Chiffre ${k + 1} du résultat`}
+                  inputMode="numeric" maxLength={1} value={v} disabled={disabled || locked} aria-label={`Chiffre ${k + 1} du résultat`}
                   onChange={(e) => {
                     const c = e.target.value.replace(/\D/g, '').slice(-1);
                     onChange(value.map((x, j) => (j === k ? c : x)));
@@ -161,21 +194,24 @@ function PosedCard({ index, exercise, theme, answer, onSubmit }: CardProps<Posed
     const txt = `${digits.slice(0, digits.length - wd)}.${digits.slice(digits.length - wd)}`;
     return same(parseNum(txt.trim()), it.result) && !/\d\s+\d/.test(digits);
   });
+  const [first, setFirst] = useState<boolean[] | null>(null);
   const validate = () => {
     if (vals.some((v) => v.every((d) => d === ''))) { setMissing(true); return; }
-    onSubmit(oks.every(Boolean));
+    if (!first && !oks.every(Boolean)) { setFirst(oks); setMissing(false); return; }
+    onSubmit(oks.every(Boolean), cardResult(oks, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div className="ag-grid">
         {items.map((it, i) => (
           <div key={i} className="ag-cell">
-            <div className="ag-row-name ag-mono">{it.nums.map(fr).join(` ${it.op} `)} {disabled && mark(oks[i]!)}</div>
-            <Posed item={it} value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={disabled} color={theme.color} />
+            <div className="ag-row-name ag-mono">{it.nums.map(fr).join(` ${it.op} `)} {disabled ? mark(oks[i]!) : first && mark(first[i]!)}</div>
+            <Posed item={it} value={vals[i]!} onChange={(v) => setVals(setAt(i, v))} disabled={disabled} locked={!!first?.[i]} color={theme.color} />
           </div>
         ))}
       </div>
+      {!disabled && first && <Retry><span>💡 {HINTS[exercise.theme]}</span></Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Remplis les trois grilles." />
       {disabled && (
         <StepsCorrection
@@ -194,12 +230,15 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
   const [missing, setMissing] = useState(false);
   const disabled = answer.status !== 'pending';
   const oks = rows.map((x, i) => cols.map((k, j) => same(parseNum(vals[i]![j]!), Math.round(x * k * 1e6) / 1e6)));
+  const [first, setFirst] = useState<boolean[][] | null>(null);
   const validate = () => {
     if (vals.some((r) => r.some((v) => v.trim() === ''))) { setMissing(true); return; }
-    onSubmit(oks.every((r) => r.every(Boolean)));
+    const flat = oks.flat();
+    if (!first && !flat.every(Boolean)) { setFirst(oks); setMissing(false); return; }
+    onSubmit(flat.every(Boolean), cardResult(flat, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div style={{ overflowX: 'auto' }}>
         <table className="ag-table">
@@ -211,10 +250,10 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
               <tr key={i}>
                 <th>{fr(x)}</th>
                 {cols.map((k, j) => (
-                  <td key={j} style={disabled ? { background: oks[i]![j] ? 'rgba(74,222,128,0.16)' : 'rgba(248,113,113,0.16)' } : undefined}>
+                  <td key={j} style={disabled || first ? { background: (disabled ? oks : first!)[i]![j] ? 'rgba(74,222,128,0.16)' : 'rgba(248,113,113,0.16)' } : undefined}>
                     <input
                       type="text" inputMode="decimal" className="pv-inp" style={{ width: 96, '--pv-c': theme.color } as React.CSSProperties}
-                      value={vals[i]![j]} disabled={disabled} aria-label={`${fr(x)} fois ${fr(k)}`}
+                      value={vals[i]![j]} disabled={disabled || !!first?.[i]![j]} aria-label={`${fr(x)} fois ${fr(k)}`}
                       onChange={(e) => setVals(setAt(i, vals[i]!.map((v, n) => (n === j ? e.target.value : v))))}
                     />
                   </td>
@@ -224,6 +263,7 @@ function TableCard({ index, exercise, theme, answer, onSubmit }: CardProps<Table
           </tbody>
         </table>
       </div>
+      {!disabled && first && <Retry><span>💡 {HINTS[exercise.theme]}</span></Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Remplis toutes les cases." />
       {disabled && (
         <StepsCorrection
@@ -245,12 +285,15 @@ function FirstOpCard({ index, exercise, theme, answer, onSubmit }: CardProps<Fir
   const okSel = items.map((it, i) => sel[i] === it.first);
   const okStep = items.map((it, i) => same(parseNum(step[i]!), it.step));
   const okRes = items.map((it, i) => same(parseNum(res[i]!), it.result));
+  const [first, setFirst] = useState<{ sel: boolean; step: boolean; res: boolean }[] | null>(null);
   const validate = () => {
     if (sel.some((v) => v === null) || [...step, ...res].some((v) => v.trim() === '')) { setMissing(true); return; }
-    onSubmit([...okSel, ...okStep, ...okRes].every(Boolean));
+    const flat = [...okSel, ...okStep, ...okRes];
+    if (!first && !flat.every(Boolean)) { setFirst(items.map((_, i) => ({ sel: okSel[i]!, step: okStep[i]!, res: okRes[i]! }))); setMissing(false); return; }
+    onSubmit(flat.every(Boolean), cardResult(flat, !!first));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>{exercise.intro}</Scene>
       <div className="ag-rows">
         {items.map((it, i) => (
@@ -263,19 +306,20 @@ function FirstOpCard({ index, exercise, theme, answer, onSubmit }: CardProps<Fir
                 let style: React.CSSProperties = chosen ? { borderColor: theme.color, background: `${theme.color}33` } : {};
                 if (disabled) style = k === it.first ? { borderColor: 'var(--correct)', background: 'rgba(74,222,128,0.18)' } : chosen ? { borderColor: 'var(--wrong)', background: 'rgba(248,113,113,0.16)' } : { opacity: 0.45 };
                 return (
-                  <button key={k} type="button" className="ag-chip" style={{ padding: '2px 12px', ...style }} disabled={disabled} aria-pressed={chosen} onClick={() => setSel(setAt<number | null>(i, k))}>
+                  <button key={k} type="button" className="ag-chip" style={{ padding: '2px 12px', ...style }} disabled={disabled || !!first?.[i]!.sel} aria-pressed={chosen} onClick={() => setSel(setAt<number | null>(i, k))}>
                     {t}
                   </button>
                 );
               })}
             </div>
             <div className="ag-row" style={{ justifyContent: 'center' }}>
-              <span className="ag-deg">1ᵉʳ calcul : <Inp value={step[i]!} onChange={(v) => setStep(setAt(i, v))} disabled={disabled} color={theme.color} label={`Premier calcul de ${it.name}`} />{disabled && mark(okStep[i]!)}</span>
-              <span className="ag-deg">{it.name} = <Inp value={res[i]!} onChange={(v) => setRes(setAt(i, v))} disabled={disabled} color={theme.color} label={`Résultat de ${it.name}`} />{disabled && mark(okRes[i]!)}</span>
+              <span className="ag-deg">1ᵉʳ calcul : <Inp value={step[i]!} onChange={(v) => setStep(setAt(i, v))} disabled={disabled || !!first?.[i]!.step} color={theme.color} label={`Premier calcul de ${it.name}`} />{disabled ? mark(okStep[i]!) : first && mark(first[i]!.step)}</span>
+              <span className="ag-deg">{it.name} = <Inp value={res[i]!} onChange={(v) => setRes(setAt(i, v))} disabled={disabled || !!first?.[i]!.res} color={theme.color} label={`Résultat de ${it.name}`} />{disabled ? mark(okRes[i]!) : first && mark(first[i]!.res)}</span>
             </div>
           </div>
         ))}
       </div>
+      {!disabled && first && <Retry><span>💡 {HINTS[exercise.theme]}</span></Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Choisis un signe et remplis les deux cases de chaque calcul." />
       {disabled && (
         <StepsCorrection
@@ -292,24 +336,29 @@ function AlignCard({ index, exercise, theme, answer, onSubmit }: CardProps<Align
   const [sel, setSel] = useState<number | null>(null);
   const [missing, setMissing] = useState(false);
   const disabled = answer.status !== 'pending';
+  /** Disposition choisie à tort au premier essai. */
+  const [first, setFirst] = useState<number | null>(null);
   const validate = () => {
     if (sel === null) { setMissing(true); return; }
-    onSubmit(exercise.layouts[sel]!.ok);
+    const ok = exercise.layouts[sel]!.ok;
+    if (first === null && !ok) { setFirst(sel); setSel(null); setMissing(false); return; }
+    onSubmit(ok, cardResult([ok], first !== null));
   };
   return (
-    <CardShell index={index} theme={theme} status={answer.status}>
+    <CardShell index={index} theme={theme} status={answer.status} result={answer.result}>
       <Scene theme={theme}>On veut calculer <strong>{exercise.calc}</strong>. {exercise.intro}</Scene>
       <div className="ag-grid">
         {exercise.layouts.map((l, i) => {
           let style: React.CSSProperties = sel === i ? { borderColor: theme.color, background: `${theme.color}26` } : {};
           if (disabled) style = l.ok ? { borderColor: 'var(--correct)', background: 'rgba(74,222,128,0.14)' } : sel === i ? { borderColor: 'var(--wrong)', background: 'rgba(248,113,113,0.14)' } : { opacity: 0.4 };
           return (
-            <button key={i} type="button" className="ag-chip" disabled={disabled} aria-pressed={sel === i} onClick={() => setSel(i)} style={{ padding: 16, ...style }}>
+            <button key={i} type="button" className="ag-chip" disabled={disabled || first === i} aria-pressed={sel === i} onClick={() => setSel(i)} style={{ padding: 16, ...style }}>
               <pre style={{ margin: 0, fontFamily: "'DM Mono', monospace", fontSize: 18, textAlign: 'left', display: 'inline-block', borderBottom: '2px solid var(--muted)', paddingBottom: 6 }}>{l.text}</pre>
             </button>
           );
         })}
       </div>
+      {!disabled && first !== null && <Retry><span>💡 {HINTS[exercise.theme]}</span></Retry>}
       <CardFooter disabled={disabled} status={answer.status} color={theme.color} onValidate={validate} showMissing={missing} missingText="Choisis une opération." />
       {disabled && <StepsCorrection color={theme.color} steps={[<>La <Good>virgule est sous la virgule</Good> : unités sous les unités, dixièmes sous les dixièmes.</>]} />}
     </CardShell>
@@ -435,15 +484,27 @@ const RAPPELS: Record<CalcMode, Rappel> = {
 /** Mini-jeu d'ouverture de chaque sous-quiz, au-dessus du rappel. */
 const GAMES = { vocabulaire: ManchotStage, regles: AbyssesStage, additionner: FuseeStage, multiplier: ChenilleStage } satisfies Record<CalcMode, unknown>;
 
+/** Nombre de questions notées dans une mission. */
+const questionsOf = (ex: CalcEx) => {
+  switch (ex.kind) {
+    case 'rows': return ex.rows.length;
+    case 'posed': return ex.items.length;
+    case 'table': return ex.rows.length * ex.cols.length;
+    case 'firstop': return ex.items.length * 3;
+    case 'align': return 1;
+  }
+};
+
 export function CalculsPage({ mode, accent, onBack }: { mode: CalcMode; accent: string; onBack: () => void }) {
   const r = RAPPELS[mode], Game = GAMES[mode];
   return (
     <VividPage<CalcEx>
       key={mode}
       accent={accent}
-      hero={
-        <>
-          <Game onBack={onBack} onStart={goToExercises} />
+      tabs={{
+        game: (goTrain) => <Game onBack={onBack} onStart={goTrain} />,
+        onBack,
+        lesson: (
           <VividHero
             onBack={onBack}
             crumbs={[{ label: r.crumbs[0], color: C.green }, { label: r.crumbs[1], color: C.violet }]}
@@ -455,8 +516,10 @@ export function CalculsPage({ mode, accent, onBack }: { mode: CalcMode; accent: 
             illusTitle={r.illusTitle}
             illus={r.illus}
           />
-        </>
-      }
+        ),
+      }}
+      questionsOf={questionsOf}
+      notionOf={(ex) => `${mode}:${ex.theme}`}
       tip={r.tip}
       build={r.build}
       themeFor={(ex) => THEMES[ex.theme]!}

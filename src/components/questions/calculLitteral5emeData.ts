@@ -36,6 +36,8 @@ export interface LitRow {
   prompt: string;
   answer: string;
   explain: string;
+  /** Aide donnée avant le second essai, sans la réponse. */
+  hint?: string;
   options?: string[];
   /** Accepted spellings: the input is read as an expression instead of a number. */
   accept?: string[];
@@ -72,6 +74,7 @@ const some = <T,>(list: readonly T[], n: number) => shuffle(list).slice(0, n);
 // ── I et II. Écrire une expression littérale ─────────────────────────────────
 
 const YES_NO = ['Oui', 'Non'];
+const hinted = (hint: string, list: LitRow[]): LitRow[] => list.map((r) => ({ hint, ...r }));
 
 function genRecognize(): RowsEx {
   const a = randInt(2, 9), b = randInt(11, 30), c = randInt(2, 9);
@@ -93,7 +96,7 @@ function genSituation(): RowsEx {
   ]);
   const n = randInt(3, 8);
   return rows('situation', `On achète ${scene.one}. La lettre ${scene.letter} désigne le nombre ${scene.count}.`, [
-    qcm('Quelle expression donne le prix à payer, en euros ?', shuffle([scene.ok, ...scene.wrong]), scene.ok, `On paie une seule fois le prix fixe, puis le prix unitaire × ${scene.letter} : ${scene.ok}.`),
+    { ...qcm('Quelle expression donne le prix à payer, en euros ?', shuffle([scene.ok, ...scene.wrong]), scene.ok, `On paie une seule fois le prix fixe, puis le prix unitaire × ${scene.letter} : ${scene.ok}.`), hint: `Qu’est-ce qu’on paie une seule fois ? Qu’est-ce qu’on paie ${scene.letter} fois ?` },
     qcm(`Que désigne ici la lettre ${scene.letter} ?`, shuffle(['un nombre', 'un objet', 'un prix en euros']), 'un nombre', `Une lettre désigne un nombre : ici, le nombre ${scene.count}.`),
     qcm(`Si ${scene.letter} = ${n}, on remplace ${scene.letter} par…`, shuffle([String(n), `${n} €`, String(n + 1)]), String(n), `On remplace la lettre par le nombre qu’elle désigne : ${n}.`),
   ]);
@@ -114,7 +117,7 @@ function genRemoveTimes(): RowsEx {
     expr(`${a} × ${b} + ${k} × ${q} =`, `Entre deux nombres, on calcule : ${a}${b} + ${k * q}. On ne supprime jamais × entre deux nombres.`,
       `${a}${b}+${k * q}`, `${b}${a}+${k * q}`, `${k * q}+${a}${b}`, `${k * q}+${b}${a}`, `${a}${b}+${k}×${q}`),
   ];
-  return rows('remove', HELP, some(list, 5));
+  return rows('remove', HELP, hinted('Entre quoi est placé chaque signe × ? On le supprime devant une lettre ou une parenthèse, jamais entre deux nombres.', some(list, 5)));
 }
 
 function genRegroup(): RowsEx {
@@ -124,29 +127,29 @@ function genRegroup(): RowsEx {
     const shown = [`${x} × ${y} × ${l}`, `${x} × ${l} × ${y}`, `${l} × ${x} × ${y}`][i]!;
     return expr(`${shown} =`, `On multiplie les nombres entre eux : ${x} × ${y} = ${x * y}, puis on écrit ${x * y}${l}.`, `${x * y}${l}`);
   };
-  return rows('regroup', 'Simplifie le plus possible : calcule d’abord le produit des nombres.', letters.map(make));
+  return rows('regroup', 'Simplifie le plus possible : calcule d’abord le produit des nombres.', hinted('Commence par multiplier les deux nombres entre eux, puis écris le résultat devant la lettre.', letters.map(make)));
 }
 
 function genSpecial(): RowsEx {
   const [a, b, c, d] = some(['a', 'b', 'c', 'y', 'z'], 4) as [string, string, string, string];
-  return rows('special', 'Donne l’écriture la plus simple possible.', shuffle([
+  return rows('special', 'Donne l’écriture la plus simple possible.', hinted('Que se passe-t-il quand on multiplie par 1 ? Et par 0 ?', shuffle([
     expr(`${a} × 1 =`, `Multiplier par 1 ne change rien : on écrit ${a} et non 1${a}.`, a),
     expr(`1 × ${b} =`, `On écrit ${b} plutôt que 1${b}.`, b),
     expr(`${c} × 0 =`, 'Un produit dont un facteur est 0 vaut 0.', '0'),
     expr(`0 × ${d} =`, 'On écrit 0 plutôt que 0 multiplié par une lettre.', '0'),
-  ]));
+  ])));
 }
 
 function genPowers(): RowsEx {
   const [a, b] = some(['a', 'n', 'c', 'y'], 2) as [string, string];
   const k = randInt(3, 9);
   const d = pick(['1,5', '2,5', '0,4']);
-  return rows('powers', 'Récris avec un carré ou un cube. Pour taper ² ou ³, tu peux écrire ^2 ou ^3.', shuffle([
+  return rows('powers', 'Récris avec un carré ou un cube. Pour taper ² ou ³, tu peux écrire ^2 ou ^3.', hinted('Compte les facteurs égaux : deux pour un carré, trois pour un cube.', shuffle([
     expr(`${k} × ${k} =`, `Deux facteurs égaux à ${k} : ${k}².`, `${k}²`),
     expr(`${a} × ${a} =`, `${a} × ${a} = ${a}². Attention, ce n’est pas 2${a}.`, `${a}²`),
     expr(`${b} × ${b} × ${b} =`, `Trois facteurs égaux à ${b} : ${b}³.`, `${b}³`),
     expr(`${d} × ${d} × ${d} =`, `Trois facteurs égaux à ${d} : ${d}³.`, `${d}³`),
-  ]));
+  ])));
 }
 
 function genExpand(): RowsEx {
@@ -158,7 +161,7 @@ function genExpand(): RowsEx {
     expr('4c³ =', 'c³ = c × c × c, donc 4c³ = 4 × c × c × c.', '4×c×c×c'),
     expr('3n(n + 2) =', '3 × n × (n + 2).', '3×n×(n+2)'),
   ];
-  return rows('expand', 'Récris en plaçant tous les signes × sous-entendus (tu peux taper * ou x à la place de ×).', some(list, 3));
+  return rows('expand', 'Récris en plaçant tous les signes × sous-entendus (tu peux taper * ou x à la place de ×).', hinted('Un signe × est caché entre un nombre et une lettre, entre deux lettres et devant une parenthèse. a² vaut a × a.', some(list, 3)));
 }
 
 function genSquares(): TableEx {
@@ -185,19 +188,19 @@ function genPhrases(): RowsEx {
     [`La somme du produit de ${k} par y et de ${m}`, `${k}y + ${m}`],
     [`La différence du produit de ${k} par y et de ${m}`, `${k}y − ${m}`],
   ];
-  return rows('phrases', 'Choisis l’expression qui correspond à chaque phrase.', some(list, 4).map(([s, ok]) =>
-    qcm(s, shuffle([ok, ...some(all.filter((e) => e !== ok), 3)]), ok, `« ${s} » s’écrit ${ok}.`)));
+  return rows('phrases', 'Choisis l’expression qui correspond à chaque phrase.', hinted('Le premier mot de la phrase (somme, différence, produit) donne la dernière opération à effectuer.', some(list, 4).map(([s, ok]) =>
+    qcm(s, shuffle([ok, ...some(all.filter((e) => e !== ok), 3)]), ok, `« ${s} » s’écrit ${ok}.`))));
 }
 
 function genAbout(): RowsEx {
-  return rows('about', 'n est un nombre entier. Exprime en fonction de n.', some([
+  return rows('about', 'n est un nombre entier. Exprime en fonction de n.', hinted('Essaie avec n = 10 : quel calcul ferais-tu ? Écris le même avec n.', some([
     expr('Le double de n :', 'Le double de n est 2 × n = 2n.', '2n', '2×n', 'n+n'),
     expr('Le triple de n :', 'Le triple de n est 3 × n = 3n.', '3n', '3×n'),
     expr('Le carré de n :', 'Le carré de n est n × n = n².', 'n²', 'n×n'),
     expr('La moitié de n :', 'La moitié de n : n/2, ou 0,5n.', 'n/2', 'n:2', 'n÷2', '0,5n', '0,5×n'),
     expr('L’entier qui suit n :', 'L’entier suivant est n + 1.', 'n+1', '1+n'),
     expr('L’entier qui précède n :', 'L’entier précédent est n − 1.', 'n-1'),
-  ], 4));
+  ], 4)));
 }
 
 export const buildEcrire = (): LitEx[] => [genRecognize(), genSituation(), genRemoveTimes(), genRegroup(), genSpecial(), genPowers(), genSquares(), genExpand(), genPhrases(), genAbout()];
@@ -206,22 +209,24 @@ export const buildEcrire = (): LitEx[] => [genRecognize(), genSituation(), genRe
 
 function genValues(): RowsEx {
   const c = randInt(5, 12), k = randInt(2, 5), a = randInt(2, 4), b = randInt(2, 9);
-  return rows('values', `Calcule chaque expression lorsque c = ${c}.`, [
+  const ex = rows('values', `Calcule chaque expression lorsque c = ${c}.`, [
     num(`A = ${b} + c =`, b + c, `A = ${b} + ${c} = ${b + c}.`),
     num(`B = ${k}c =`, k * c, `${k}c veut dire ${k} × c : B = ${k} × ${c} = ${k * c}.`),
     num(`C = ${k} × (c − ${a}) =`, k * (c - a), `C = ${k} × (${c} − ${a}) = ${k} × ${c - a} = ${k * (c - a)}.`),
     num('D = c² =', c * c, `D = ${c} × ${c} = ${c * c}.`),
   ]);
+  return { ...ex, rows: hinted('Remplace la lettre par le nombre, en remettant le signe × : 3c veut dire 3 × c.', ex.rows) };
 }
 
 function genPriority(): RowsEx {
   const x = randInt(6, 10), a = randInt(2, 6), b = randInt(2, 19), c = a * x + randInt(3, 20), d = randInt(60, 90), e = randInt(2, 5);
-  return rows('priority', `Calcule pour x = ${x}. La multiplication est prioritaire.`, [
+  const ex = rows('priority', `Calcule pour x = ${x}. La multiplication est prioritaire.`, [
     num(`A = ${a}x + ${b} =`, a * x + b, `A = ${a} × ${x} + ${b} = ${a * x} + ${b} = ${a * x + b}.`),
     num(`B = ${b} + ${e}x =`, b + e * x, `B = ${b} + ${e} × ${x} = ${b} + ${e * x} = ${b + e * x}.`),
     num(`C = ${a}x − ${c} =`, a * x - c, `C = ${a} × ${x} − ${c} = ${a * x} − ${c} = ${fr(a * x - c)}. Le résultat est négatif.`),
     num(`D = ${d} − ${e}x =`, d - e * x, `D = ${d} − ${e} × ${x} = ${d} − ${e * x} = ${d - e * x}.`),
   ]);
+  return { ...ex, rows: hinted('Remplace x par sa valeur, puis calcule la multiplication en premier.', ex.rows) };
 }
 
 function genValueTable(): TableEx {
@@ -247,27 +252,30 @@ function genValueTable(): TableEx {
 function genDecimal(): RowsEx {
   const a = pick([2.5, 3.5, 1.5, 4.5]), b = randInt(3, 9), c = randInt(4, 8), d = randInt(14, 20);
   const sq = round(a * a);
-  return rows('decimal', `Calcule pour a = ${fr(a)}.`, [
+  const ex = rows('decimal', `Calcule pour a = ${fr(a)}.`, [
     num(`E = a² + ${b}a − ${c} =`, round(sq + b * a - c), `E = ${fr(a)}² + ${b} × ${fr(a)} − ${c} = ${fr(sq)} + ${fr(b * a)} − ${c} = ${fr(sq + b * a - c)}.`),
     num(`F = (8 + a)(${d} − 2a) =`, round((8 + a) * (d - 2 * a)), `F = (8 + ${fr(a)}) × (${d} − 2 × ${fr(a)}) = ${fr(8 + a)} × ${fr(d - 2 * a)} = ${fr((8 + a) * (d - 2 * a))}.`),
   ]);
+  return { ...ex, rows: hinted('a² veut dire a × a. Calcule les parenthèses et les multiplications en premier.', ex.rows) };
 }
 
 function genShop(): RowsEx {
   const price = pick([3, 4, 6]), fee = pick([2, 3, 5]), n = randInt(6, 12), m = randInt(15, 30);
   const p = (k: number) => k * price + fee;
-  return rows('shop', `Un site vend des clefs USB à ${price} € l’unité. La livraison coûte ${fee} €. Le prix à payer, pour n clefs, est P = n × ${price} + ${fee}.`, [
+  const ex = rows('shop', `Un site vend des clefs USB à ${price} € l’unité. La livraison coûte ${fee} €. Le prix à payer, pour n clefs, est P = n × ${price} + ${fee}.`, [
     num(`Prix pour ${n} clefs :`, p(n), `P = ${n} × ${price} + ${fee} = ${p(n)} €.`, '€'),
     num(`Prix pour ${m} clefs :`, p(m), `P = ${m} × ${price} + ${fee} = ${p(m)} €.`, '€'),
   ]);
+  return { ...ex, rows: hinted('Remplace n par le nombre de clefs, puis calcule la multiplication en premier.', ex.rows) };
 }
 
 function genTide(): RowsEx {
   const h = pick([5.44, 6.06, 6.68, 6.99, 7.52, 7.83]);
   const coef = Math.round(((h - 4.2) / 3.1) * 100);
-  return rows('tide', 'À Brest, le coefficient de marée est C = (H − 4,2) : 3,1 × 100, où H est la hauteur d’eau maximale en mètres.', [
+  const ex = rows('tide', 'À Brest, le coefficient de marée est C = (H − 4,2) : 3,1 × 100, où H est la hauteur d’eau maximale en mètres.', [
     num(`C pour H = ${fr(h)} m (arrondi à l’unité) :`, coef, `C = (${fr(h)} − 4,2) : 3,1 × 100 = ${fr(h - 4.2)} : 3,1 × 100 ≈ ${coef}.`),
   ]);
+  return { ...ex, rows: hinted('Calcule d’abord la parenthèse, puis divise et multiplie de gauche à droite.', ex.rows) };
 }
 
 export const buildEvaluer = (): LitEx[] => [genValues(), genPriority(), genValueTable(), genDecimal(), genShop(), genTide()];
@@ -282,7 +290,8 @@ function genNumeric(): RowsEx {
     return qcm(`${a} × ${b} = ${c} + ${right - c}`, ['Vraie', 'Fausse'], truth ? 'Vraie' : 'Fausse',
       `Gauche : ${a} × ${b} = ${left}. Droite : ${c} + ${right - c} = ${right}. ${truth ? 'Même valeur : vraie.' : 'Valeurs différentes : fausse.'}`);
   };
-  return rows('numeric', 'Ces égalités sont-elles vraies ou fausses ?', shuffle([make(true), make(false), make(pick([true, false]))]));
+  const ex = rows('numeric', 'Ces égalités sont-elles vraies ou fausses ?', shuffle([make(true), make(false), make(pick([true, false]))]));
+  return { ...ex, rows: hinted('Calcule chaque membre de son côté, puis compare.', ex.rows) };
 }
 
 function genSimpleTest(): TestEx {
@@ -315,11 +324,12 @@ function genNegative(): TestEx {
 
 function genAlways(): RowsEx {
   const k = randInt(3, 6), s = randInt(7, 19), product = k * s;
-  return rows('always', `On considère l’égalité ${k}x = ${product}.`, [
+  const ex = rows('always', `On considère l’égalité ${k}x = ${product}.`, [
     num(`Pour x = 1, le membre de gauche vaut :`, k, `${k} × 1 = ${k}.`),
     qcm('L’égalité est-elle vraie pour toutes les valeurs de x ?', YES_NO, 'Non', `Pour x = 1 on obtient ${k} ≠ ${product} : ce contre-exemple suffit.`),
     num(`Pour quelle valeur de x est-elle vraie ?`, s, `${k} × ${s} = ${product}, l’égalité est vraie pour x = ${s}.`),
   ]);
+  return { ...ex, rows: hinted('Remplace x par un nombre et calcule le membre de gauche.', ex.rows) };
 }
 
 function genSearch(): TableEx {
