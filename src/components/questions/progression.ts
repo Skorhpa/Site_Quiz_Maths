@@ -52,3 +52,12 @@ export function recordDay(level: string, score: number): DayRecord {
   write(DAY + level, record);
   return record;
 }
+
+/** Plus haut rang gagné à un mini-jeu à final, de 1 à 6 (0 : aucun). */
+export const gameRank = (game: string) => read<number>(`sitemath-${game}`, 0);
+/** Garde le rang s'il est plus haut, et renvoie le meilleur. */
+export function recordRank(game: string, rank: number) {
+  const best = Math.max(rank, gameRank(game));
+  write(`sitemath-${game}`, best);
+  return best;
+}

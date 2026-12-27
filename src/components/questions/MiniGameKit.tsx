@@ -23,6 +23,24 @@ export function sprite(markup: string, [x, y, w, h]: readonly [number, number, n
   return img;
 }
 
+type Box = readonly [number, number, number, number];
+/** Dessin SVG recopié dans un canvas dès qu'il est chargé, pour ne pas le recalculer à chaque image. */
+export function baked(markup: string, box: Box) {
+  const img = sprite(markup, box);
+  let copy: HTMLCanvasElement | null = null;
+  const draw = (ctx: CanvasRenderingContext2D) => {
+    if (!copy) {
+      if (!img.complete || !img.naturalWidth) return;
+      copy = document.createElement('canvas');
+      copy.width = box[2] * 2; copy.height = box[3] * 2;
+      copy.getContext('2d')!.drawImage(img, 0, 0, copy.width, copy.height);
+    }
+    ctx.drawImage(copy, ...box);
+  };
+  return { img, draw };
+}
+export type Baked = ReturnType<typeof baked>;
+
 /** Couleurs du thème, lues au moment du dessin. */
 export function themeColors() {
   const css = getComputedStyle(document.documentElement);
@@ -54,6 +72,35 @@ export function drawParticles(ctx: CanvasRenderingContext2D, parts: Particle[]) 
     ctx.beginPath(); ctx.arc(e.x, e.y, e.smoke ? e.size * (2 - a) : e.size, 0, 7); ctx.fill();
   }
 }
+
+/** Étoiles qui tournent autour d'une tête sonnée. */
+export function drawStars(ctx: CanvasRenderingContext2D, x: number, y: number, t: number) {
+  ctx.fillStyle = C.orange; ctx.font = "500 22px 'DM Mono', monospace"; ctx.textAlign = 'center';
+  for (let i = 0; i < 3; i++) { const a = t * 4 + i * 2.1; ctx.fillText('★', x + Math.cos(a) * 26, y + Math.sin(a) * 9); }
+}
+const icons = new Map<string, HTMLCanvasElement>();
+/** Émoji peint une seule fois : l'écrire à chaque image coûte cher. */
+function iconOf(text: string) {
+  let icon = icons.get(text);
+  if (!icon) {
+    icon = document.createElement('canvas');
+    icon.width = icon.height = 88;
+    const ctx = icon.getContext('2d')!;
+    ctx.font = '60px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 44, 48);
+    icons.set(text, icon);
+  }
+  return icon;
+}
+/** Bonus à attraper, dans une bulle qui flotte. */
+export function drawPrize(ctx: CanvasRenderingContext2D, icon: string, x: number, y: number, t: number) {
+  const by = y + Math.sin(t * 3) * 5;
+  ctx.fillStyle = alpha(C.orange, 0.3 + Math.sin(t * 5) * 0.08); ctx.beginPath(); ctx.arc(x, by, 30, 0, 7); ctx.fill();
+  ctx.strokeStyle = alpha('#F0EDE8', 0.8); ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.drawImage(iconOf(icon), x - 22, by - 22, 44, 44);
+}
+
+/** Met à jour un compteur de la page seulement s'il change : le réécrire à chaque image ralentit tout le dessin. */
+export function setText(el: HTMLElement | null, text: string) { if (el && el.textContent !== text) el.textContent = text; }
 
 /** À poser en `ref` sur le message de fin : la page défile juste assez pour le montrer en entier. */
 export const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
@@ -123,8 +170,8 @@ export function useScene({ canvasRef, view }: Stage, build: (ctx: CanvasRenderin
 }
 
 /** Cadre d'un mini-jeu : titre à palettes, consigne, zone de jeu (`children`) et pupitre de commande (`desk`). */
-export function GameStage({ stage, name, label, words, pitch, onBack, desk, children }: {
-  stage: Stage; name: string; label: string; words: [string, string]; pitch: React.ReactNode; onBack: () => void; desk: React.ReactNode; children: React.ReactNode;
+export function GameStage({ stage, name, label, words, pitch, bar, onBack, desk, children }: {
+  stage: Stage; name: string; label: string; words: [string, string]; pitch: React.ReactNode; bar?: React.ReactNode; onBack: () => void; desk: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <section className={`px-stage ${name}`} ref={stage.stageRef} aria-label={label}>
@@ -133,6 +180,7 @@ export function GameStage({ stage, name, label, words, pitch, onBack, desk, chil
         <button type="button" className="px-back" onClick={onBack}>← Retour</button>
         <h2 className="px-title"><Flaps text={words[0]} /> <Flaps text={words[1]} /></h2>
         <p className="px-pitch">{pitch}</p>
+        {bar}
       </div>
       <div className="px-field" ref={stage.fieldRef}>{children}</div>
       <div className="px-console">{desk}</div>

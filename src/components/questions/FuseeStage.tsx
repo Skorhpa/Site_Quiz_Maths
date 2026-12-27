@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { C } from './ProportionnaliteVividKit';
 import { pick, randInt } from './anglesData';
-import { Flaps, alpha, boom, drawParticles, hash, reducedMotion, reveal, sprite, stepParticles, themeColors, type Particle } from './MiniGameKit';
+import { Flaps, alpha, boom, drawParticles, drawPrize, hash, reducedMotion, reveal, setText, stepParticles, themeColors, type Particle } from './MiniGameKit';
+import { rocketSprite, stationSprite } from './fuseeKit';
+import { FUSEE_RANKS, FuseeFinale } from './FuseeFinale';
+import { Adventure, BonusWon, OpeningBar, type Bonus, type GameProps, type OpeningProps } from './MiniGameFinale';
 
 /**
  * « Virgule spatiale » (Nombres décimaux 6ᵉ, additionner et soustraire) : l'élève place le second nombre sous le
  * premier, la machine calcule colonne par colonne avec ce placement, et la fusée emporte exactement ce carburant.
  * Virgule sous virgule, elle rejoint la station ; sinon elle tombe en panne, la dépasse ou ne décolle pas.
+ * Trois trajets, puis un final (FuseeFinale). Un trajet réussi du premier coup donne un bonus.
  *
  * Repère du monde (en px du dessin) : le nez de la fusée est à x = 0 sur Terre, la station à x = STATION, et les
  * distances sont proportionnelles au carburant.
@@ -17,33 +21,6 @@ const OVERSHOOT = 2600;      // on ne suit pas la fusée plus loin que cela apr�
 const LIMB = -172;           // bord de la Terre, sous les tuyères
 const EARTH_R = 300;
 const MOON = { y: -46, r: 92 };
-
-const ROCKET_BOX = [-190, -70, 210, 140] as const;
-const ROCKET = `
-<path d="M-140 -24L-178 -60H-146L-98 -24ZM-140 24L-178 60H-146L-98 24Z" fill="#FB923C"/>
-<path d="M-150 -13L-166 -20V20L-150 13Z" fill="#1F2330"/>
-<path d="M-152 -27H-62C-30 -27 -8 -11 0 0C-8 11 -30 27 -62 27H-152Z" fill="#F0EDE8"/>
-<path d="M-152 14H-50C-28 14 -10 7 -2 2C-12 13 -32 27 -62 27H-152Z" fill="#1A1D27" opacity=".14"/>
-<path d="M-46 -26C-24 -21 -7 -9 0 0C-7 9 -24 21 -46 26C-38 10 -38 -10 -46 -26Z" fill="#F472B6"/>
-<rect x="-138" y="-27" width="13" height="54" fill="#FB923C"/>
-<rect x="-164" y="-4" width="52" height="8" rx="4" fill="#FB923C"/>
-<circle cx="-78" cy="0" r="14" fill="#1A1D27"/><circle cx="-78" cy="0" r="9.5" fill="#38BDF8"/>
-<path d="M-84 -4A8 8 0 0 1 -76 -7.500" stroke="#F0EDE8" stroke-width="3" stroke-linecap="round" fill="none"/>`;
-
-const panel = (y: number) => `
-<rect x="52" y="${y}" width="96" height="58" rx="5" fill="#60A5FA"/>
-<path d="M76 ${y}V${y + 58}M100 ${y}V${y + 58}M124 ${y}V${y + 58}M52 ${y + 29}H148" stroke="#1F2330" stroke-width="2.500" opacity=".55"/>`;
-/** Station vue de côté : la porte d'amarrage est en (0, 0). */
-const SPACE_STATION_BOX = [-6, -120, 260, 240] as const;
-const SPACE_STATION = `
-<rect x="95" y="-110" width="10" height="220" fill="#7A7F94"/>${panel(-108)}${panel(50)}
-<rect x="0" y="-18" width="13" height="36" rx="3" fill="#FB923C"/>
-<rect x="11" y="-13" width="18" height="26" fill="#1F2330"/>
-<rect x="28" y="-29" width="136" height="58" rx="15" fill="#F0EDE8"/>
-<path d="M28 10H164V14A15 15 0 0 1 149 29H43A15 15 0 0 1 28 14Z" fill="#1A1D27" opacity=".14"/>
-<path d="M52 -6H140" stroke="#38BDF8" stroke-width="11" stroke-dasharray="13 9"/>
-<rect x="164" y="-19" width="58" height="38" rx="9" fill="#A78BFA"/>
-<path d="M222 0H238M238 -20C228 -10 228 10 238 20" stroke="#F0EDE8" stroke-width="5" fill="none" stroke-linecap="round"/>`;
 
 // ── Les nombres du jeu ────────────────────────────────────────────────────────
 // Tout est calculé en dix-millièmes, donc avec des entiers : aucun arrondi.
@@ -83,10 +60,22 @@ interface Sim {
 }
 const freshSim = (): Sim => ({ x: 0, v: 0, cam: NaN, shake: 0, parts: [], t: 0, out: 0, tilt: 0, drift: 0, lane: NaN, hit: false, spin: 0, push: 0, burst: 0, flame: 0 });
 
-export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
-  const [trip, setTrip] = useState(() => newTrip('+'));
+const GEAR: Bonus[] = [
+  { icon: '🛡️', name: 'Bouclier', power: 'une vie de plus pour le final' },
+  { icon: '📡', name: 'Radar', power: 'les météores tombent moins vite' },
+  { icon: '⚡', name: 'Double laser', power: 'deux vagues d’un coup toutes les 3 réussites, au lieu de 5' },
+];
+
+export const FuseeStage = (props: GameProps) => <Adventure game="fusee" Opening={FuseeTrips} Finale={FuseeFinale} {...props} />;
+
+function FuseeTrips({ best, onFinale, onBack, onStart }: OpeningProps) {
+  const [trips] = useState(() => [newTrip('+'), newTrip('−'), newTrip(pick(['+', '−'] as const))]);
+  const [turn, setTurn] = useState(0);
+  const trip = trips[turn]!;
   const [shift, setShift] = useState(trip.db - trip.da); // au départ : les nombres calés à droite, l'erreur classique
   const [phase, setPhase] = useState<Phase>('idle');
+  /** Épreuves ratées au moins une fois : plus de bonus. */
+  const [fallen, setFallen] = useState<boolean[]>([]);
   const [view, setView] = useState({ w: 0, h: 0, top: 0, field: 0 });
 
   const stageRef = useRef<HTMLElement>(null);
@@ -100,8 +89,8 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
   const target = compute(trip, 0).result;
   const { read, result } = compute(trip, shift);
   const span = Math.max(a, target);                       // longueur du trajet affiché sur la carte
-  const live = useRef({ phase, result, target, a, span });
-  live.current = { phase, result, target, a, span };
+  const live = useRef({ phase, result, target, a, span, turn, prize: true });
+  live.current = { phase, result, target, a, span, turn, prize: !fallen[turn] };
 
   const small = view.w < 720;
   const k = Math.max(0.6, Math.min(1.05, view.w / 1080));
@@ -135,7 +124,7 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
     canvas.width = view.w * dpr;
     canvas.height = view.h * dpr;
     const col = themeColors();
-    const rocket = sprite(ROCKET, ROCKET_BOX), station = sprite(SPACE_STATION, SPACE_STATION_BOX);
+    const rocket = rocketSprite(), station = stationSprite();
     const vw = view.w / k;
     const homeCam = LIMB - (small ? 60 : 120);
     let raf = 0, last = 0, visible = true;
@@ -195,13 +184,13 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
       s.lane = Number.isNaN(s.lane) || !dt ? lane : s.lane + (lane - s.lane) * Math.min(1, dt * 4);
 
       const burnt = res <= 0 ? 0 : Math.min(res, (s.x / STATION) * goal);
-      if (fuelRef.current) fuelRef.current.textContent = `${((Math.max(0, res) - burnt) / ONE).toFixed(2).replace('.', ',')} t`;
+      setText(fuelRef.current, `${((Math.max(0, res) - burnt) / ONE).toFixed(2).replace('.', ',')} t`);
       if (markRef.current) markRef.current.style.left = `${Math.min(100, (burnt / all) * 100)}%`;
     };
 
     const draw = () => {
       const s = sim.current;
-      const { result: res, target: goal, a: first } = live.current;
+      const { result: res, target: goal, a: first, turn: n, prize, phase: ph } = live.current;
       const top = -s.lane / k, bottom = (view.h - s.lane) / k;
       const x0 = s.cam - 40, x1 = s.cam + vw + 40;
       const fast = Math.min(1, s.v / 1700);
@@ -258,11 +247,12 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
       }
 
       // station
-      if (STATION < x1 + 60 && station.complete && station.naturalWidth) {
+      if (STATION < x1 + 60) {
         ctx.save();
         ctx.translate(STATION + 100 + s.push, -s.push * 0.8); ctx.rotate(s.spin); ctx.translate(-100, 0);
-        ctx.drawImage(station, ...SPACE_STATION_BOX);
+        station.draw(ctx);
         ctx.restore();
+        if (prize && ph !== 'won' && !s.hit) drawPrize(ctx, GEAR[n]!.icon, STATION - 34, -62, still ? 0 : s.t);
       }
 
       // fusée : elle pivote autour de son milieu dans l'espace, autour de ses ailerons au sol
@@ -276,7 +266,7 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
           ctx.beginPath(); ctx.moveTo(-164, -w); ctx.quadraticCurveTo(-164 - l * 0.6, -w * 0.9, -164 - l, 0); ctx.quadraticCurveTo(-164 - l * 0.6, w * 0.9, -164, w); ctx.fill();
         }
       }
-      if (rocket.complete && rocket.naturalWidth) ctx.drawImage(rocket, ...ROCKET_BOX);
+      rocket.draw(ctx);
       ctx.restore();
 
       drawParticles(ctx, s.parts);
@@ -292,7 +282,7 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
       }
       const paint = () => { step(0); draw(); };
       paint();
-      rocket.onload = paint; station.onload = paint;
+      rocket.img.onload = paint; station.img.onload = paint;
       return;
     }
     const frame = (now: number) => {
@@ -311,13 +301,14 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
   const idle = phase === 'idle', over = phase === 'lost' || phase === 'won';
   const move = (s: number) => setShift(Math.max(-REACH, Math.min(REACH, s)));
   const launch = () => {
+    if (shift !== 0) setFallen(trips.map((_, i) => !!fallen[i] || i === turn));
     sim.current = freshSim();
     setPhase(still ? (shift === 0 ? 'won' : 'lost') : 'filling');
     if (small) fieldRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' }); // le bouton est sous la scène
   };
-  const again = (next?: Op) => {
+  const load = (n: number) => {
     sim.current = freshSim();
-    if (next) { const t = newTrip(next); setTrip(t); setShift(t.db - t.da); }
+    if (n !== turn) { setTurn(n); setShift(trips[n]!.db - trips[n]!.da); }
     setPhase('idle');
   };
 
@@ -354,6 +345,7 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
             : <>Il faut <strong>{fmt(a)} t</strong> de carburant pour aller jusqu'à la Lune. La station est plus près : <strong>{fmt(b)} t</strong> de moins. </>}
           Place bien les nombres : la fusée vole jusqu'à la dernière goutte !
         </p>
+        <OpeningBar step={`Trajet ${turn + 1} sur 3`} bonuses={GEAR} fallen={fallen} done={turn + (phase === 'won' ? 1 : 0)} ranks={FUSEE_RANKS} best={best} total={3} skip={idle && turn === 0 ? () => onFinale([false, false, false]) : null} />
       </div>
 
       <div className="px-field" ref={fieldRef}>
@@ -409,7 +401,7 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
             <div className="px-result" ref={reveal} data-ok={phase === 'won'} data-side={result <= 0 ? 'right' : undefined}>
               <Flaps text={phase === 'won' ? 'AMARRAGE' : verdict} />
               {phase === 'won'
-                ? <p><strong>{calc} = {fmt(target)}.</strong> La virgule est sous la virgule : unités sous unités, dixièmes sous dixièmes. Juste ce qu'il fallait de carburant !</p>
+                ? <p><strong>{calc} = {fmt(target)}.</strong> La virgule est sous la virgule : unités sous unités, dixièmes sous dixièmes. Juste ce qu'il fallait de carburant !{!fallen[turn] && <BonusWon bonus={GEAR[turn]!} />}</p>
                 : (
                   <p>
                     {placed}{' '}
@@ -419,9 +411,9 @@ export function FuseeStage({ onBack, onStart }: { onBack: () => void; onStart: (
                   </p>
                 )}
               <div className="px-result-actions">
-                {phase === 'won'
-                  ? <><button type="button" className="px-go" onClick={onStart}>Passer aux exercices ↓</button><button type="button" className="btn-secondary" onClick={() => again(op === '+' ? '−' : '+')}>{op === '+' ? 'Essayer une soustraction' : 'Essayer une addition'}</button></>
-                  : <button type="button" className="px-go" onClick={() => again()}>Replacer les nombres</button>}
+                {phase === 'lost' ? <button type="button" className="px-go" onClick={() => load(turn)}>Replacer les nombres</button>
+                  : turn < 2 ? <button type="button" className="px-go" onClick={() => load(turn + 1)}>Trajet suivant →</button>
+                    : <><button type="button" className="px-go" onClick={() => onFinale(trips.map((_, i) => !fallen[i]))}>Défendre la station →</button><button type="button" className="btn-secondary" onClick={onStart}>Aller aux exercices ↓</button></>}
               </div>
             </div>
           )}

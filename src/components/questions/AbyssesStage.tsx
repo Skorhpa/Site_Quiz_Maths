@@ -2,14 +2,18 @@ import { useRef, useState } from 'react';
 import { C } from './ProportionnaliteVividKit';
 import { pick, randInt } from './anglesData';
 import {
-  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, ease, hash, reducedMotion, sprite, stepParticles, useScene, useStage,
+  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, drawPrize, ease, hash, reducedMotion, setText, stepParticles, useScene, useStage,
   type Particle,
 } from './MiniGameKit';
+import { RULE, apply, chestSprites, drawKraken, line, rightOp, solve, subSprite, type Line } from './abyssesKit';
+import { ABYSSES_RANKS, AbyssesFinale } from './AbyssesFinale';
+import { Adventure, BonusWon, OpeningBar, type Bonus, type GameProps, type OpeningProps } from './MiniGameFinale';
 
 /**
  * « Opération abysses » (Vocabulaire et règles 6ᵉ, règles de calcul) : un trésor est caché à la profondeur donnée par un
  * calcul. L'élève clique les signes dans l'ordre où il calcule, la machine suit cet ordre, et le sous-marin plonge au
- * résultat : au trésor si les priorités sont respectées, trop haut ou chez le kraken sinon. Trois plongées, une par règle.
+ * résultat : au trésor si les priorités sont respectées, trop haut ou chez le kraken sinon. Trois plongées, une par règle,
+ * puis un final (AbyssesFinale). Une plongée réussie du premier coup donne un bonus.
  *
  * Repère du monde : 1 m = M px vers le bas, la surface est à y = 0 et le sous-marin à x = 0.
  */
@@ -17,61 +21,11 @@ import {
 const M = 30;
 const FLOOR = 100;           // profondeur du fond, en mètres
 
-const SUB_BOX = [-100, -78, 200, 132] as const;
-const SUB = `
-<path d="M-8 -40V-68H14" stroke="#7A7F94" stroke-width="7" fill="none" stroke-linejoin="round"/><rect x="10" y="-75" width="13" height="14" rx="4" fill="#38BDF8"/>
-<path d="M-32 -34L-24 -56H22L30 -34Z" fill="#F0EDE8"/>
-<path d="M-62 -14L-88 -34V34L-62 14Z" fill="#F472B6"/>
-<rect x="-70" y="-38" width="156" height="76" rx="38" fill="#FB923C"/>
-<path d="M-68 10C-62 28 -48 38 -32 38H48C66 38 80 26 85 10Z" fill="#1A1D27" opacity=".18"/>
-<path d="M-40 -31H44" stroke="#F0EDE8" stroke-width="5" stroke-linecap="round" opacity=".7"/>
-<circle cx="-26" cy="-2" r="14" fill="#F0EDE8"/><circle cx="-26" cy="-2" r="9.500" fill="#38BDF8"/>
-<circle cx="10" cy="-2" r="14" fill="#F0EDE8"/><circle cx="10" cy="-2" r="9.500" fill="#38BDF8"/>
-<path d="M52 -28C76 -26 85 -12 85 0C85 12 76 24 52 26C60 10 60 -12 52 -28Z" fill="#38BDF8"/><path d="M62 -20C74 -16 79 -8 80 -2" stroke="#F0EDE8" stroke-width="4" fill="none" stroke-linecap="round"/>
-<rect x="-34" y="36" width="72" height="9" rx="4" fill="#7A7F94"/>`;
-
-const CHEST_BOX = [-44, -66, 88, 68] as const;
-const chest = (open: boolean) => `
-${open ? '<path d="M-36 -36C-40 -62 40 -62 36 -36L30 -32H-30Z" fill="#A78BFA"/><path d="M-32 -30C-28 -48 -16 -40 -10 -46C-2 -54 8 -42 14 -46C24 -50 30 -40 32 -30Z" fill="#FB923C"/><path d="M-20 -36H-14M-2 -42H4M14 -37H20" stroke="#F0EDE8" stroke-width="4" stroke-linecap="round"/>'
-    : '<path d="M-38 -32C-38 -54 38 -54 38 -32Z" fill="#A78BFA"/><path d="M-24 -47V-32M24 -47V-32" stroke="#FB923C" stroke-width="7"/>'}
-<rect x="-38" y="-32" width="76" height="32" rx="4" fill="#A78BFA"/><path d="M-38 -14H38V-4A4 4 0 0 1 34 0H-34A4 4 0 0 1 -38 -4Z" fill="#1A1D27" opacity=".2"/>
-<path d="M-24 -32V0M24 -32V0M-38 -30H38" stroke="#FB923C" stroke-width="7"/><rect x="-8" y="-34" width="16" height="17" rx="3" fill="#F0EDE8"/><circle cx="0" cy="-26" r="3" fill="#1A1D27"/>`;
-
 // ── Les calculs ───────────────────────────────────────────────────────────────
 
-type Op = '+' | '−' | '×';
-/** Une ligne de calcul ; `par` = premier et dernier nombre entre parenthèses. */
-interface Line { nums: number[]; ops: Op[]; par: [number, number] | null }
-
-/** Effectue l'opération n° j, même si ce n'est pas son tour. */
-function apply({ nums, ops, par }: Line, j: number): Line {
-  const a = nums[j]!, b = nums[j + 1]!, r = ops[j] === '+' ? a + b : ops[j] === '−' ? a - b : a * b;
-  let next = par;
-  if (par) {
-    const [p, q] = par;
-    if (j >= p && j < q) next = q - p > 1 ? [p, q - 1] : null;
-    else if (j + 1 < p) next = [p - 1, q - 1];
-    else if (j < q) next = null; // l'opération coupe la parenthèse en deux
-  }
-  return { nums: [...nums.slice(0, j), r, ...nums.slice(j + 2)], ops: ops.filter((_, i) => i !== j), par: next };
-}
-
-/** L'opération à effectuer d'abord, et la règle qui le dit. */
-function rightOp({ ops, par }: Line): { j: number; rule: 'par' | 'mul' | 'left' } {
-  const scope = ops.map((_, i) => i).filter((i) => !par || (i >= par[0] && i < par[1]));
-  const mul = scope.find((i) => ops[i] === '×');
-  return { j: mul ?? scope[0]!, rule: par ? 'par' : mul !== undefined ? 'mul' : 'left' };
-}
-const RULE = {
-  par: 'On commence par les calculs entre parenthèses.',
-  mul: "La multiplication est effectuée avant l'addition et la soustraction.",
-  left: "Quand il n'y a que des additions et des soustractions, on calcule de la gauche vers la droite.",
-};
-const solve = (l: Line): number => (l.ops.length ? solve(apply(l, rightOp(l).j)) : l.nums[0]!);
 /** Les résultats de tous les ordres possibles (−1 si l'un d'eux passe par un nombre négatif). */
 const outcomes = (l: Line): number[] => (l.nums.some((n) => n < 0) ? [-1] : l.ops.length ? l.ops.flatMap((_, j) => outcomes(apply(l, j))) : [l.nums[0]!]);
 
-const line = (nums: number[], ops: Op[], par: Line['par'] = null): Line => ({ nums, ops, par });
 const DIVES: (() => Line)[] = [
   () => line([randInt(38, 75), randInt(12, 20), randInt(4, 11)], ['−', pick(['+', '−'] as const)]),
   () => (pick([true, false]) ? line([randInt(4, 15), randInt(3, 8), randInt(3, 8)], ['+', '×']) : line([randInt(40, 70), randInt(2, 6), randInt(3, 8)], ['−', '×'])),
@@ -92,11 +46,21 @@ type Phase = 'idle' | 'running' | 'lost' | 'won';
 interface Sim { t: number; y: number; v: number; parts: Particle[]; shake: number; end: number; cx: number; lane: number; wait: number }
 const freshSim = (): Sim => ({ t: 0, y: 0, v: 0, parts: [], shake: 0, end: 0, cx: NaN, lane: NaN, wait: 0 });
 
-export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
-  const [dives, setDives] = useState(newDives);
+const GEAR: Bonus[] = [
+  { icon: '🤿', name: 'Masque', power: 'une vie de plus pour le final' },
+  { icon: '🔦', name: 'Projecteur', power: 'le kraken, ébloui, avance moins vite' },
+  { icon: '🐬', name: 'Dauphin', power: 'deux filets d’un coup toutes les 3 réussites, au lieu de 5' },
+];
+
+export const AbyssesStage = (props: GameProps) => <Adventure game="abysses" Opening={AbyssesDives} Finale={AbyssesFinale} {...props} />;
+
+function AbyssesDives({ best, onFinale, onBack, onStart }: OpeningProps) {
+  const [dives] = useState(newDives);
   const [turn, setTurn] = useState(0);
   const [picks, setPicks] = useState<number[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
+  /** Épreuves ratées au moins une fois : plus de bonus. */
+  const [fallen, setFallen] = useState<boolean[]>([]);
   const stage = useStage();
   const { view } = stage;
   const depthRef = useRef<HTMLElement>(null);
@@ -107,12 +71,11 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
   const now = lines.at(-1)!, done = now.ops.length === 0, value = now.nums[0]!, goal = solve(dives[turn]!);
   const k = clamp(view.w / 1080, 0.6, 1.05), small = view.w < 720;
   const still = reducedMotion();
-  const live = useRef({ phase, value, goal });
-  live.current = { phase, value, goal };
+  const live = useRef({ phase, value, goal, turn, prize: true });
+  live.current = { phase, value, goal, turn, prize: !fallen[turn] };
 
   useScene(stage, (ctx, dpr, col) => {
-    const sub = sprite(SUB, SUB_BOX), shut = sprite(chest(false), CHEST_BOX), open = sprite(chest(true), CHEST_BOX);
-    const ready = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
+    const sub = subSprite(), { shut, open } = chestSprites();
 
     const step = (dt: number) => {
       const s = sim.current, { phase: ph, value: to, goal: g } = live.current;
@@ -142,7 +105,7 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
       const cx = view.w * (small ? 0.36 : ph === 'idle' ? 0.27 : 0.6), lane = view.top + view.field * (small ? (ph === 'idle' ? 0.82 : 0.5) : ph === 'idle' ? 0.56 : 0.5);
       const glide = (from: number, aim: number) => (Number.isNaN(from) || still ? aim : from + (aim - from) * Math.min(1, dt * 3));
       s.cx = glide(s.cx, cx); s.lane = glide(s.lane, lane);
-      if (depthRef.current) depthRef.current.textContent = `${Math.round(s.y / M)} m`;
+      setText(depthRef.current, `${Math.round(s.y / M)} m`);
     };
 
     const fish = (x: number, y: number, way: number, size: number, color: string, deep: boolean) => {
@@ -166,26 +129,8 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
       ctx.fillStyle = alpha(color, 0.85); ctx.beginPath(); ctx.ellipse(x, y, 24 * b, 24 / b, 0, Math.PI, 0); ctx.quadraticCurveTo(x, y + 9, x - 24 * b, y); ctx.fill();
     };
 
-    const kraken = (y: number, up: number) => {
-      const t = sim.current.t, rise = (1 - up) * 330;
-      for (const [i, bx] of [-290, -190, 200, 300].entries()) {
-        const side = bx < 0 ? 1 : -1, tip = { x: bx + side * (90 + Math.sin(t * 2 + i) * 22), y: y - 105 - (i % 3) * 32 + rise };
-        const mid = { x: bx - side * 60, y: y + 40 + rise };
-        ctx.lineCap = 'round';
-        for (const [w, c] of [[40, C.violet], [15, C.pink]] as const) { ctx.lineWidth = w; ctx.strokeStyle = c; ctx.setLineDash(w === 15 ? [1, 23] : []); ctx.beginPath(); ctx.moveTo(bx, y + 420 + rise); ctx.quadraticCurveTo(mid.x, mid.y, tip.x, tip.y); ctx.stroke(); }
-        ctx.setLineDash([]);
-      }
-      ctx.lineCap = 'butt';
-      ctx.fillStyle = C.violet; ctx.beginPath(); ctx.ellipse(0, y + 215 + rise, 175, 150, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = alpha('#1A1D27', 0.2); ctx.beginPath(); ctx.ellipse(0, y + 215 + rise, 175, 150, 0, 0.3, Math.PI - 0.3); ctx.fill();
-      for (const x of [-58, 58]) {
-        ctx.fillStyle = '#F0EDE8'; ctx.beginPath(); ctx.ellipse(x, y + 128 + rise, 36, 36 * clamp(up * 1.2, 0.08), 0, 0, 7); ctx.fill();
-        ctx.fillStyle = '#1A1D27'; ctx.beginPath(); ctx.ellipse(x * 0.86, y + 120 + rise, 13, 20 * clamp(up * 1.2, 0.08), 0, 0, 7); ctx.fill();
-      }
-    };
-
     const draw = () => {
-      const s = sim.current, { phase: ph, value: to, goal: g } = live.current;
+      const s = sim.current, { phase: ph, value: to, goal: g, turn: n, prize } = live.current;
       const top = s.y - s.lane / k, bottom = s.y + (view.h - s.lane) / k, x0 = -s.cx / k - 30, x1 = (view.w - s.cx) / k + 30;
       const deep = clamp(s.y / M / 62), found = ph !== 'idle' && to === g && s.end > 0;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -234,11 +179,11 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
       }
       const box = found ? open : shut;
       if (found) { const gl = ctx.createRadialGradient(158, shelf - 30, 6, 158, shelf - 30, 150); gl.addColorStop(0, alpha(C.orange, 0.6)); gl.addColorStop(1, alpha(C.orange, 0)); ctx.fillStyle = gl; ctx.fillRect(0, shelf - 180, 320, 300); }
-      if (ready(box) && shelf < bottom + 80) ctx.drawImage(box, 158 + CHEST_BOX[0], shelf + CHEST_BOX[1], CHEST_BOX[2], CHEST_BOX[3]);
+      if (shelf < bottom + 80) { ctx.save(); ctx.translate(158, shelf); box.draw(ctx); ctx.restore(); if (prize && !found) drawPrize(ctx, GEAR[n]!.icon, 158, shelf - 108, still ? 0 : s.t); }
       if (bottom > FLOOR * M) { ctx.fillStyle = C.orange; ctx.globalAlpha = 0.5; ctx.fillRect(x0, FLOOR * M + 62, x1 - x0, bottom); ctx.globalAlpha = 1; }
 
       // trop profond : le kraken se réveille
-      if (ph !== 'idle' && to > g && (s.end > 0 || still)) kraken(s.y, still ? 1 : ease(s.end / 0.8));
+      if (ph !== 'idle' && to > g && (s.end > 0 || still)) drawKraken(ctx, s.t, s.y, still ? 1 : ease(s.end / 0.8));
 
       // phare et sous-marin
       if (s.y > 90) {
@@ -249,7 +194,7 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
       }
       ctx.save();
       ctx.translate(0, s.y + (still ? 0 : Math.sin(s.t * 2) * 4) + (ph === 'idle' ? 8 : 0)); ctx.rotate(ph === 'running' && s.v > 0 ? 0.08 * Math.min(1, s.v / 300) : 0);
-      if (ready(sub)) ctx.drawImage(sub, ...SUB_BOX);
+      sub.draw(ctx);
       const spin = still ? 1 : Math.abs(Math.sin(s.t * (s.v > 0 ? 24 : 5)));
       ctx.fillStyle = '#F0EDE8'; ctx.beginPath(); ctx.ellipse(-93, 0, 5, 4 + 24 * spin, 0, 0, 7); ctx.fill();
       ctx.restore();
@@ -264,19 +209,19 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
       }
       drawParticles(ctx, s.parts);
     };
-    return { step, draw, images: [sub, shut, open] };
+    return { step, draw, images: [sub.img, shut.img, open.img] };
   }, [phase, turn, dives, picks]);
 
   // ── Commandes ──────────────────────────────────────────────────────────────
   const idle = phase === 'idle', over = phase === 'lost' || phase === 'won', last = turn === dives.length - 1;
   const dive = () => {
+    if (value !== goal) setFallen(dives.map((_, i) => !!fallen[i] || i === turn));
     sim.current = { ...freshSim(), cx: sim.current.cx, lane: sim.current.lane };
     setPhase(still ? (value === goal ? 'won' : 'lost') : 'running');
     if (small) stage.fieldRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' }); // le bouton est sous la scène
   };
-  const load = (n: number, fresh = false) => {
+  const load = (n: number) => {
     sim.current = freshSim();
-    if (fresh) setDives(newDives());
     setTurn(n); setPicks([]); setPhase('idle');
   };
 
@@ -306,7 +251,8 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
   return (
     <GameStage
       stage={stage} name="ab-stage" label="La chasse au trésor sous-marine" words={['OPÉRATION', 'ABYSSES']} onBack={onBack}
-      pitch={<>Trois trésors dorment au fond de l'océan. Leur profondeur est cachée dans un calcul : clique les signes <strong>dans le bon ordre</strong>, puis plonge. Une erreur, et gare au kraken !</>}
+      pitch={<>Trois trésors dorment au fond de l'océan. Leur profondeur est cachée dans un calcul : clique les signes <strong>dans le bon ordre</strong>, puis plonge. Réussis du premier coup pour gagner un bonus, utile au final.</>}
+      bar={<OpeningBar bonuses={GEAR} fallen={fallen} done={turn + (phase === 'won' ? 1 : 0)} ranks={ABYSSES_RANKS} best={best} total={3} skip={idle && turn === 0 ? () => onFinale([false, false, false]) : null} />}
       desk={
         <>
           <div className="px-dial" style={{ '--pc': C.sky } as React.CSSProperties}>
@@ -334,14 +280,14 @@ export function AbyssesStage({ onBack, onStart }: { onBack: () => void; onStart:
       <div aria-live="polite">
         {over && (
           <GameResult
-            ok={phase === 'won'} title={phase === 'won' ? (last ? 'RICHISSIME' : 'TRÉSOR') : value < goal ? 'TROP HAUT' : 'KRAKEN'}
+            ok={phase === 'won'} title={phase === 'won' ? 'TRÉSOR' : value < goal ? 'TROP HAUT' : 'KRAKEN'}
             text={phase === 'won'
-              ? <><strong>{name} = {goal}.</strong> {RULE[rule]}{rule === 'par' && ' Puis la multiplication, avant le reste.'}</>
+              ? <><strong>{name} = {goal}.</strong> {RULE[rule]}{rule === 'par' && ' Puis la multiplication, avant le reste.'}{!fallen[turn] && <BonusWon bonus={GEAR[turn]!} />}</>
               : slip && <>Tu as trouvé {value} m{value > FLOOR ? <>, mais le fond est à {FLOOR} m !</> : <>, et le trésor est {value < goal ? 'plus bas' : 'plus haut'}.</>} Tu as calculé <strong>{slip.l.nums[slip.j]} {slip.l.ops[slip.j]} {slip.l.nums[slip.j + 1]}</strong> trop tôt. {RULE[slip.right.rule]}</>}
           >
             {phase === 'lost' ? <button type="button" className="px-go" onClick={() => load(turn)}>Refaire le calcul</button>
               : !last ? <button type="button" className="px-go" onClick={() => load(turn + 1)}>Trésor suivant →</button>
-                : <><button type="button" className="px-go" onClick={onStart}>Passer aux exercices ↓</button><button type="button" className="btn-secondary" onClick={() => load(0, true)}>Rejouer</button></>}
+                : <><button type="button" className="px-go" onClick={() => onFinale(dives.map((_, i) => !fallen[i]))}>Remonter à la surface →</button><button type="button" className="btn-secondary" onClick={onStart}>Aller aux exercices ↓</button></>}
           </GameResult>
         )}
       </div>
