@@ -1,15 +1,18 @@
 import { useRef, useState } from 'react';
 import { C } from './ProportionnaliteVividKit';
-import { pick, randInt } from './anglesData';
 import {
-  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, ease, hash, reducedMotion, sprite, stepParticles, useScene, useStage,
+  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, drawPrize, drawStars, ease, hash, reducedMotion, setText, stepParticles, useScene, useStage,
   type Particle,
 } from './MiniGameKit';
+import { JUMPS, lamaSprite, ufoSprite } from './lamaKit';
+import { LAMA_RANKS, LamaFinale } from './LamaFinale';
+import { Adventure, BonusWon, Loot, type Bonus, type GameProps, type OpeningProps } from './MiniGameFinale';
 
 /**
  * « Lama turbo » (Calcul littéral 5ᵉ, évaluer une expression) : la hauteur de la falaise est donnée par une formule, où x
  * est le nombre de ressorts du trampoline. L'élève calcule et règle la hauteur ; le lama saute exactement à cette
- * hauteur. Trop bas, il retombe ; trop haut, une soucoupe volante l'emporte. Trois sauts : ax + b, x² ± b, a(x + b).
+ * hauteur. Trop bas, il retombe ; trop haut, une soucoupe volante l'emporte. Trois sauts : ax + b, x² ± b, a(x + b),
+ * puis un final (LamaFinale). Un saut réussi du premier coup donne un bonus.
  *
  * Repère du monde : 1 m = M px vers le haut, le trampoline est à x = 0 et à l'altitude 0.
  */
@@ -19,88 +22,30 @@ const MAX = 99;
 const EDGE = 118;            // bord de la falaise
 const LAND = 214;            // le lama atterrit ici
 
-const LAMA_BOX = [-62, -118, 128, 120] as const;
-const LAMA = `
-<path d="M-30 -30V-3M-16 -28V-3M14 -28V-3M27 -30V-3" stroke="#F0EDE8" stroke-width="10" stroke-linecap="round"/>
-<path d="M-34 -2H-25M-20 -2H-11M10 -2H19M23 -2H32" stroke="#7A7F94" stroke-width="5" stroke-linecap="round"/>
-<circle cx="-42" cy="-52" r="10" fill="#F0EDE8"/>
-<path d="M-40 -46C-42 -66 -20 -68 -6 -64C6 -68 14 -66 18 -72L20 -96H42L40 -52C40 -34 32 -26 20 -26H-22C-34 -26 -40 -34 -40 -46Z" fill="#F0EDE8"/>
-<path d="M-38 -38C-34 -28 -28 -26 -22 -26H20C30 -26 36 -31 39 -40C22 -33 -20 -33 -38 -38Z" fill="#1A1D27" opacity=".14"/>
-<path d="M-26 -66H6L10 -40H-30Z" fill="#F472B6"/><path d="M-27 -58H7M-29 -47H9" stroke="#FB923C" stroke-width="4"/><path d="M-30 -40V-34M-20 -40V-34M-10 -40V-34M0 -40V-34M10 -40V-34" stroke="#F472B6" stroke-width="4" stroke-linecap="round"/>
-<path d="M20 -102L17 -117L28 -106ZM36 -105L42 -118L45 -102Z" fill="#F0EDE8"/>
-<ellipse cx="36" cy="-93" rx="20" ry="16" fill="#F0EDE8"/><ellipse cx="50" cy="-87" rx="12" ry="9" fill="#FB923C" opacity=".55"/>
-<path d="M20 -108C26 -114 38 -114 42 -106C38 -100 26 -100 20 -108Z" fill="#FB923C"/>
-<circle cx="33" cy="-95" r="6" fill="#1A1D27"/><circle cx="35" cy="-97" r="2" fill="#F0EDE8"/><path d="M46 -82Q52 -78 57 -83" stroke="#1A1D27" stroke-width="2.500" fill="none" stroke-linecap="round"/>
-<path d="M19 -76C26 -70 36 -70 42 -76V-68C36 -62 26 -62 19 -68Z" fill="#38BDF8"/>`;
-
-const UFO_BOX = [-92, -64, 184, 98] as const;
-const UFO = `
-<path d="M-40 -14C-40 -74 40 -74 40 -14Z" fill="#38BDF8"/><path d="M-24 -30C-20 -48 -8 -54 2 -54" stroke="#F0EDE8" stroke-width="5" fill="none" stroke-linecap="round"/>
-<ellipse cx="6" cy="-26" rx="13" ry="15" fill="#4ADE80"/><circle cx="1" cy="-28" r="4" fill="#1A1D27"/><circle cx="12" cy="-28" r="4" fill="#1A1D27"/>
-<ellipse cx="0" cy="2" rx="88" ry="24" fill="#A78BFA"/><path d="M-88 2A88 24 0 0 0 88 2A92 16 0 0 1 -88 2Z" fill="#1A1D27" opacity=".22"/>
-<circle cx="-54" cy="4" r="7" fill="#FB923C"/><circle cx="-18" cy="10" r="7" fill="#F0EDE8"/><circle cx="18" cy="10" r="7" fill="#FB923C"/><circle cx="54" cy="4" r="7" fill="#F0EDE8"/>
-<path d="M-26 24H26L18 33H-18Z" fill="#7A7F94"/>`;
-
-// ── Les formules ──────────────────────────────────────────────────────────────
-
-/** `traps` : hauteurs trouvées avec une erreur classique, et ce qu'il faut en dire. */
-interface Jump { formula: string; x: number; goal: number; swap: string; work: string; traps: [number, string][]; tip: string }
-
-const JUMPS: (() => Jump)[] = [
-  () => {
-    const a = randInt(3, 6), x = randInt(3, 8), b = randInt(2, 9), swap = `${a} × ${x} + ${b}`;
-    return {
-      formula: `${a}x + ${b}`, x, goal: a * x + b, swap, work: `${swap} = ${a * x} + ${b} = ${a * x + b}`,
-      tip: `${a}x veut dire ${a} × x.`,
-      traps: [
-        [Number(`${a}${x}`) + b, `Tu as collé ${a} et ${x} pour lire ${a}${x}. Mais ${a}x veut dire ${a} × x.`],
-        [a + x + b, `Tu as additionné ${a} et ${x}. Mais ${a}x veut dire ${a} × x.`],
-        [a * (x + b), `Tu as calculé ${x} + ${b} en premier. La multiplication est prioritaire.`],
-        [a * x, `Tu as calculé ${a} × ${x}, mais tu as oublié d'ajouter ${b}.`],
-      ],
-    };
-  },
-  () => {
-    const x = randInt(4, 8), b = randInt(2, 9), minus = pick([true, false]), op = minus ? '−' : '+', by = (n: number) => (minus ? n - b : n + b);
-    const swap = `${x} × ${x} ${op} ${b}`;
-    return {
-      formula: `x² ${op} ${b}`, x, goal: by(x * x), swap, work: `${swap} = ${x * x} ${op} ${b} = ${by(x * x)}`,
-      tip: 'x² veut dire x × x.',
-      traps: [
-        [by(2 * x), `Tu as calculé ${x} × 2. Mais x² veut dire x × x, donc ${x} × ${x}.`],
-        [Number(`${x}2`) + (minus ? -b : b), `Tu as lu ${x}2 au lieu de ${x}². x² veut dire x × x.`],
-        [x * x, `Tu as calculé ${x}², mais il reste ${minus ? 'à soustraire' : 'à ajouter'} ${b}.`],
-      ],
-    };
-  },
-  () => {
-    const a = randInt(2, 5), x = randInt(3, 8), b = randInt(2, 6), swap = `${a} × (${x} + ${b})`;
-    return {
-      formula: `${a}(x + ${b})`, x, goal: a * (x + b), swap, work: `${swap} = ${a} × ${x + b} = ${a * (x + b)}`,
-      tip: `Un signe × est caché devant la parenthèse, et on calcule d'abord la parenthèse.`,
-      traps: [
-        [a * x + b, `Tu as calculé ${a} × ${x} + ${b}. Les parenthèses sont prioritaires : on commence par ${x} + ${b}.`],
-        [a + x + b, `Tu as ajouté ${a}. Mais devant une parenthèse, c'est un signe × qui est caché.`],
-        [Number(`${a}${x + b}`), `Tu as collé ${a} et ${x + b}. Devant une parenthèse, c'est un signe × qui est caché.`],
-        [x + b, `Tu as calculé la parenthèse, mais il reste à multiplier par ${a}.`],
-      ],
-    };
-  },
-];
 const START = 10;
 const newJumps = () => JUMPS.map((make) => {
   for (;;) { const j = make(); if (j.goal >= 13 && j.goal <= 62 && j.traps.every(([v]) => v !== j.goal)) return j; }
 });
 
 type Phase = 'idle' | 'running' | 'lost' | 'won';
-interface Sim { t: number; clock: number; x: number; y: number; end: number; fell: boolean; parts: Particle[]; shake: number; cx: number; lane: number; wait: number }
-const freshSim = (): Sim => ({ t: 0, clock: 0, x: 0, y: 0, end: 0, fell: false, parts: [], shake: 0, cx: NaN, lane: NaN, wait: 0 });
+interface Sim { t: number; clock: number; x: number; y: number; end: number; fell: boolean; parts: Particle[]; shake: number; slow: number; cx: number; lane: number; wait: number }
+const freshSim = (): Sim => ({ t: 0, clock: 0, x: 0, y: 0, end: 0, fell: false, parts: [], shake: 0, slow: 0, cx: NaN, lane: NaN, wait: 0 });
 
-export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
-  const [jumps, setJumps] = useState(newJumps);
+const GEAR: Bonus[] = [
+  { icon: '🪂', name: 'Parachute', power: 'une vie de plus pour le final' },
+  { icon: '💨', name: 'Vent arrière', power: 'la soucoupe avance moins vite' },
+  { icon: '🚀', name: 'Fusée', power: 'deux nuages d’un coup toutes les 3 réussites, au lieu de 5' },
+];
+
+export const LamaStage = (props: GameProps) => <Adventure game="lama" Opening={LamaCliffs} Finale={LamaFinale} {...props} />;
+
+function LamaCliffs({ best, onFinale, onBack, onStart }: OpeningProps) {
+  const [jumps] = useState(newJumps);
   const [turn, setTurn] = useState(0);
   const [height, setHeight] = useState(START);
   const [phase, setPhase] = useState<Phase>('idle');
+  /** Falaises ratées au moins une fois : plus de bonus. */
+  const [fallen, setFallen] = useState<boolean[]>([]);
   const stage = useStage();
   const { view } = stage;
   const altRef = useRef<HTMLElement>(null);
@@ -109,14 +54,15 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
   const jump = jumps[turn]!, { goal, x } = jump;
   const k = clamp(view.w / 1080, 0.6, 1.05), small = view.w < 720;
   const still = reducedMotion();
-  const live = useRef({ phase, turn, height, goal, springs: x });
-  live.current = { phase, turn, height, goal, springs: x };
+  const live = useRef({ phase, turn, height, goal, springs: x, prize: true });
+  live.current = { phase, turn, height, goal, springs: x, prize: !fallen[turn] };
 
   useScene(stage, (ctx, dpr, col) => {
-    const lama = sprite(LAMA, LAMA_BOX), ufo = sprite(UFO, UFO_BOX);
-    const ready = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
+    const lama = lamaSprite(), ufo = ufoSprite();
 
-    const step = (dt: number) => {
+    const step = (raw: number) => {
+      sim.current.slow = Math.max(0, sim.current.slow - raw);
+      const dt = sim.current.slow > 0 ? raw * 0.3 : raw; // bref ralenti au sommet du saut
       const s = sim.current, { phase: ph, height: h, goal: g } = live.current, top = h * M;
       s.t += dt;
       s.shake = Math.max(0, s.shake - dt * 20);
@@ -130,10 +76,11 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
           s.y = top * (1 - (1 - u) * (1 - u));
           if (Math.random() < 0.5 && u < 0.8) { boom(s.parts, 0, -s.y + 6, 1, 40, [C.sky, '#7A7F94'], true); s.parts.at(-1)!.size *= 0.5; }
         } else {
+          if (s.end === 0) s.slow = 0.3;
           s.end += dt;
           if (h === g) {
             const v = clamp(s.end / 0.55);
-            if (v === 1 && s.end - dt < 0.55) boom(s.parts, LAND, -top, 14, 150, ['#7A7F94'], true);
+            if (v === 1 && s.end - dt < 0.55) { boom(s.parts, LAND, -top, 14, 150, ['#7A7F94'], true); if (live.current.prize) boom(s.parts, LAND, -top - 90, 40, 260, [C.orange, '#F0EDE8'], false); }
             s.x = LAND * v; s.y = top + 4 * v * (1 - v) * 58 + (v === 1 ? Math.abs(Math.sin(s.end * 6)) * 16 : 0);
             if (s.end > 0.9 && ph === 'running') setPhase('won');
           } else if (h < g) {
@@ -154,11 +101,11 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
       const lane = view.top + view.field * (near ? 0.86 : small ? 0.68 : 0.72);
       const glide = (from: number, aim: number) => (Number.isNaN(from) || still ? aim : from + (aim - from) * Math.min(1, dt * 4));
       s.cx = glide(s.cx, cx); s.lane = glide(s.lane, lane);
-      if (altRef.current) altRef.current.textContent = `${Math.round(clamp(s.clock ? (h < g && s.end ? h : s.y / M) : still && ph !== 'idle' ? h : 0, 0, h))} m`;
+      setText(altRef.current, `${Math.round(clamp(s.clock ? (h < g && s.end ? h : s.y / M) : still && ph !== 'idle' ? h : 0, 0, h))} m`);
     };
 
     const draw = () => {
-      const s = sim.current, { phase: ph, turn: n, height: h, goal: g, springs } = live.current;
+      const s = sim.current, { phase: ph, turn: n, height: h, goal: g, springs, prize } = live.current;
       const camY = ph !== 'idle' && h > g && s.end > 0 ? h * M : s.y;
       const up = camY + s.lane / k, down = camY - (view.h - s.lane) / k, x0 = -s.cx / k - 30, x1 = (view.w - s.cx) / k + 30;
       const high = n * 22 + camY / M, taken = ph !== 'idle' && h > g && s.end > 0;
@@ -198,6 +145,8 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
       ctx.strokeStyle = col.night ? '#F0EDE8' : '#7A7F94'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(LAND + 84, -cliff); ctx.lineTo(LAND + 84, -cliff - 86); ctx.stroke();
       ctx.fillStyle = C.pink; ctx.beginPath(); ctx.moveTo(LAND + 86, -cliff - 86); ctx.quadraticCurveTo(LAND + 112, -cliff - 92 + Math.sin(s.t * 4) * 4, LAND + 140, -cliff - 80); ctx.lineTo(LAND + 140, -cliff - 50); ctx.quadraticCurveTo(LAND + 112, -cliff - 58 + Math.sin(s.t * 4) * 4, LAND + 86, -cliff - 52); ctx.fill();
 
+      if (prize && ph !== 'won' && !(h === g && s.end > 0.55)) drawPrize(ctx, GEAR[n]!.icon, LAND, -cliff - 92, still ? 0 : s.t);
+
       // sol et trampoline, avec autant de ressorts que la valeur de x
       ctx.fillStyle = col.night ? '#1F2330' : '#7A7F94'; ctx.fillRect(x0, 26, x1 - x0, 900); ctx.fillStyle = grass; ctx.fillRect(x0, 26, x1 - x0, 10);
       const load = ph === 'idle' ? (still ? 0 : Math.sin(s.t * 4) * 2) : s.clock < 0.25 ? Math.sin(s.clock * 40) * 7 : 0;
@@ -218,19 +167,19 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
       if (taken) {
         const come = still ? 1 : ease(s.end / 0.45), y = -h * M - 172 + (still ? 0 : Math.sin(s.t * 4) * 5), ux = (1 - come) * 700;
         if (come === 1 && lift < 1) { const beam = ctx.createLinearGradient(0, y, 0, -h * M + 20); beam.addColorStop(0, alpha(C.magenta, 0.75)); beam.addColorStop(1, alpha(C.magenta, 0.12)); ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(-20, y + 28); ctx.lineTo(20, y + 28); ctx.lineTo(76, -h * M + 14); ctx.lineTo(-76, -h * M + 14); ctx.fill(); }
-        if (ready(ufo)) ctx.drawImage(ufo, ux + UFO_BOX[0], y + UFO_BOX[1], UFO_BOX[2], UFO_BOX[3]);
+        ctx.save(); ctx.translate(ux, y); ufo.draw(ctx); ctx.restore();
       }
-      if (ready(lama) && lift < 1) {
+      if (lift < 1) {
         const flat = s.fell ? 1 : 0, sit = ph === 'idle' ? load : 0;
         ctx.save(); ctx.translate(s.x, -(taken ? h * M : s.y) + sit - lift * 130 - (ph === 'idle' || flat ? 3 : 0));
         ctx.scale((1 + flat * 0.28) * (1 - lift * 0.75), (1 - flat * 0.5) * (1 - lift * 0.75));
         if (taken || (ph === 'running' && !s.end)) { ctx.translate(0, -55); ctx.rotate(taken ? lift * 5 : Math.sin(s.clock * 5) * 0.1); ctx.translate(0, 55); }
-        ctx.drawImage(lama, ...LAMA_BOX); ctx.restore();
+        lama.draw(ctx); ctx.restore();
       }
-      if (s.fell && ph !== 'idle') { ctx.fillStyle = C.orange; ctx.font = "500 24px 'DM Mono', monospace"; ctx.textAlign = 'center'; for (let i = 0; i < 3; i++) { const a = s.t * 4 + i * 2.1; ctx.fillText('★', 34 + Math.cos(a) * 34, -78 + Math.sin(a) * 10); } }
+      if (s.fell && ph !== 'idle') drawStars(ctx, 34, -78, s.t);
       drawParticles(ctx, s.parts);
     };
-    return { step, draw, images: [lama, ufo] };
+    return { step, draw, images: [lama.img, ufo.img] };
   }, [phase, turn, jumps, height]);
 
   // ── Commandes ──────────────────────────────────────────────────────────────
@@ -238,12 +187,12 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
   const set = (n: number) => setHeight(clamp(n, 1, MAX));
   const go = () => {
     sim.current = { ...freshSim(), cx: sim.current.cx, lane: sim.current.lane };
+    if (height !== goal) setFallen(jumps.map((_, i) => !!fallen[i] || i === turn));
     setPhase(still ? (height === goal ? 'won' : 'lost') : 'running');
     if (small) stage.fieldRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' }); // le bouton est sous la scène
   };
-  const load = (n: number, fresh = false) => {
+  const load = (n: number) => {
     sim.current = freshSim();
-    if (fresh) setJumps(newJumps());
     setTurn(n); setHeight(START); setPhase('idle');
   };
 
@@ -251,7 +200,7 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
   return (
     <GameStage
       stage={stage} name="mn-stage lm-stage" label="Le lama au trampoline" words={['LAMA', 'TURBO']} onBack={onBack}
-      pitch={<>Ce lama rêve de sommets ! <strong>Calcule la hauteur</strong> de la falaise avec la formule, règle le trampoline et saute. Trop court, il retombe. Trop haut… il n'est pas seul dans le ciel.</>}
+      pitch={<>Ce lama rêve de sommets ! <strong>Calcule la hauteur</strong> de la falaise avec la formule, règle le trampoline et saute. Réussis du premier coup pour gagner un bonus, utile au final.</>}
       desk={
         <>
           <div className="px-dial" style={{ '--pc': C.sky } as React.CSSProperties}>
@@ -276,19 +225,21 @@ export function LamaStage({ onBack, onStart }: { onBack: () => void; onStart: ()
           <span className="mn-count">Falaise {turn + 1} sur {jumps.length}<span aria-hidden="true">{jumps.map((_, i) => <i key={i} data-on={i < turn} />)}</span></span>
           <p className="lm-formula">h = {jump.formula}</p>
           <p>h est la hauteur en mètres. Le trampoline a <strong>x = {x}</strong> ressorts.</p>
+          <Loot bonuses={GEAR} fallen={fallen} done={turn} ranks={LAMA_RANKS} best={best} />
         </div>
       )}
+      {best > 0 && idle && turn === 0 && <button type="button" className="btn-secondary gf-skip" onClick={() => onFinale([false, false, false])}>Aller droit au final, sans bonus</button>}
       <div aria-live="polite">
         {over && (
           <GameResult
-            ok={phase === 'won'} title={phase === 'won' ? (last ? 'AU SOMMET' : 'BIEN SAUTÉ') : height < goal ? 'TROP COURT' : 'ENLEVÉ'}
+            ok={phase === 'won'} title={phase === 'won' ? 'BIEN SAUTÉ' : height < goal ? 'TROP COURT' : 'ENLEVÉ'}
             text={phase === 'won'
-              ? <><strong>h = {jump.work}.</strong> {jump.tip}</>
+              ? <><strong>h = {jump.work}.</strong> {jump.tip}{!fallen[turn] && <BonusWon bonus={GEAR[turn]!} />}</>
               : <>À {height} m, c'est {height < goal ? 'trop bas' : 'trop haut'}. {trap ?? <>{jump.tip} Remplace x par {x} : <strong>h = {jump.swap}</strong>.</>}</>}
           >
             {phase === 'lost' ? <button type="button" className="px-go" onClick={() => load(turn)}>Refaire le calcul</button>
               : !last ? <button type="button" className="px-go" onClick={() => load(turn + 1)}>Falaise suivante →</button>
-                : <><button type="button" className="px-go" onClick={onStart}>Passer aux exercices ↓</button><button type="button" className="btn-secondary" onClick={() => load(0, true)}>Rejouer</button></>}
+                : <><button type="button" className="px-go" onClick={() => onFinale(jumps.map((_, i) => !fallen[i]))}>Cap sur la Lune →</button><button type="button" className="btn-secondary" onClick={onStart}>Aller aux exercices ↓</button></>}
           </GameResult>
         )}
       </div>

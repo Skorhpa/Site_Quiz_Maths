@@ -2,14 +2,18 @@ import { useRef, useState } from 'react';
 import { C } from './ProportionnaliteVividKit';
 import { pick, randInt, shuffle } from './anglesData';
 import {
-  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, hash, reducedMotion, sprite, stepParticles, useScene, useStage,
+  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, drawPrize, hash, reducedMotion, setText, sprite, stepParticles, useScene, useStage,
   type Particle,
 } from './MiniGameKit';
+import { OPS, WORD, birdSprite, compute, inWords, type Op, type Shot } from './manchotKit';
+import { MANCHOT_RANKS, ManchotFinale } from './ManchotFinale';
+import { Adventure, BonusWon, OpeningBar, type Bonus, type GameProps, type OpeningProps } from './MiniGameFinale';
 
 /**
  * « Manchot canon » (Vocabulaire et règles 6ᵉ, vocabulaire) : un ordre en mots (« la somme de 14 et de 6 ») donne la
  * distance du tir. L'élève choisit l'opération, le canon la calcule et tire exactement à cette distance : sur la
- * banquise si le mot est bien compris, à l'eau sinon. Trois tirs, un par mot : somme, différence, produit.
+ * banquise si le mot est bien compris, à l'eau sinon. Trois tirs, un par mot : somme, différence, produit,
+ * puis un final (ManchotFinale). Un tir réussi du premier coup donne un bonus.
  *
  * Repère du monde : 1 m = M px, l'eau est à y = 0 et le premier canon à x = 0.
  */
@@ -20,19 +24,6 @@ const TILT = -0.66;          // inclinaison du canon
 const BARREL = 92;
 const PIVOT = -42;
 const MUZZLE = { x: Math.cos(TILT) * BARREL, y: PIVOT + Math.sin(TILT) * BARREL };
-
-const BIRD_BOX = [-34, -76, 74, 82] as const;
-const BIRD = `
-<path d="M-17 -30C-30 -24 -32 -10 -27 -4C-21 -6 -15 -14 -14 -22ZM17 -30C30 -24 32 -10 27 -4C21 -6 15 -14 14 -22Z" fill="#60A5FA"/>
-<ellipse cx="-9" cy="0" rx="10" ry="5" fill="#FB923C"/><ellipse cx="9" cy="0" rx="10" ry="5" fill="#FB923C"/>
-<path d="M0 -72C17 -72 21 -56 21 -42C23 -28 24 -2 0 -2C-24 -2 -23 -28 -21 -42C-21 -56 -17 -72 0 -72Z" fill="#60A5FA"/>
-<path d="M0 -36C13 -36 16 -26 16 -19C16 -9 10 -4 0 -4C-10 -4 -16 -9 -16 -19C-16 -26 -13 -36 0 -36Z" fill="#F0EDE8"/>
-<path d="M-15 -9A17 14 0 0 0 15 -9A20 24 0 0 1 -15 -9Z" fill="#1A1D27" opacity=".14"/>
-<path d="M-20 -41C-8 -34 8 -34 20 -41L21 -34C8 -27 -8 -27 -21 -34Z" fill="#F472B6"/><path d="M-19 -36L-33 -30L-31 -20L-16 -31Z" fill="#F472B6"/>
-<path d="M-21 -58H21" stroke="#1A1D27" stroke-width="5"/>
-<circle cx="-8" cy="-57" r="9" fill="#FB923C"/><circle cx="9" cy="-57" r="9" fill="#FB923C"/>
-<circle cx="-8" cy="-57" r="6" fill="#F0EDE8"/><circle cx="9" cy="-57" r="6" fill="#F0EDE8"/><circle cx="-6.500" cy="-57" r="3" fill="#1A1D27"/><circle cx="10.500" cy="-57" r="3" fill="#1A1D27"/>
-<path d="M-6 -47H8L1 -39Z" fill="#FB923C"/>`;
 
 const BARREL_BOX = [-34, -32, 134, 64] as const;
 const BARREL_SVG = `
@@ -48,17 +39,6 @@ const BASE = `
 
 // ── Les tirs ──────────────────────────────────────────────────────────────────
 
-type Op = '+' | '−' | '×';
-interface Shot { a: number; b: number; op: Op; factors: boolean }
-const WORD: Record<Op, { the: string; name: string; from: string; parts: string }> = {
-  '+': { the: 'la somme', name: 'Une somme', from: "une addition", parts: 'termes' },
-  '−': { the: 'la différence', name: 'Une différence', from: "une soustraction", parts: 'termes' },
-  '×': { the: 'le produit', name: 'Un produit', from: "une multiplication", parts: 'facteurs' },
-};
-const OPS: Op[] = ['+', '−', '×'];
-const compute = (a: number, b: number, op: Op) => (op === '+' ? a + b : op === '−' ? a - b : a * b);
-const inWords = ({ a, b }: Shot, op: Op) => `${WORD[op].the} de ${a} ${op === '×' ? 'par' : 'et de'} ${b}`;
-
 /** Les trois mots, dans le désordre ; le produit est demandé une fois sur deux par le mot « facteurs ». */
 const newShots = (): Shot[] => shuffle(OPS).map((op) => ({ a: randInt(12, 19), b: randInt(3, 5), op, factors: op === '×' && pick([true, false]) }));
 
@@ -66,11 +46,21 @@ type Phase = 'idle' | 'running' | 'lost' | 'won';
 interface Sim { t: number; clock: number; x: number; y: number; r: number; cam: number; shake: number; recoil: number; parts: Particle[]; end: number; wait: number }
 const freshSim = (cam = NaN): Sim => ({ t: 0, clock: 0, x: 0, y: 0, r: 0, cam, shake: 0, recoil: 0, parts: [], end: 0, wait: 0 });
 
-export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
-  const [shots, setShots] = useState(newShots);
+const GEAR: Bonus[] = [
+  { icon: '⛑️', name: 'Casque', power: 'une vie de plus pour le final' },
+  { icon: '🧭', name: 'Boussole', power: 'les tunnels arrivent moins vite' },
+  { icon: '🐟', name: 'Poisson', power: 'deux tunnels d’un coup toutes les 3 réussites, au lieu de 5' },
+];
+
+export const ManchotStage = (props: GameProps) => <Adventure game="manchot" Opening={ManchotShots} Finale={ManchotFinale} {...props} />;
+
+function ManchotShots({ best, onFinale, onBack, onStart }: OpeningProps) {
+  const [shots] = useState(newShots);
   const [turn, setTurn] = useState(0);
   const [op, setOp] = useState<Op | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
+  /** Épreuves ratées au moins une fois : plus de bonus. */
+  const [fallen, setFallen] = useState<boolean[]>([]);
   const stage = useStage();
   const { view } = stage;
   const distRef = useRef<HTMLElement>(null);
@@ -81,11 +71,11 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
   const floes = shots.reduce((xs, s) => [...xs, xs.at(-1)! + compute(s.a, s.b, s.op) * M], [0]);
   const k = clamp(view.w / 1080, 0.62, 1.05), small = view.w < 720;
   const still = reducedMotion();
-  const live = useRef({ phase, turn, floes, dist, goal });
-  live.current = { phase, turn, floes, dist, goal };
+  const live = useRef({ phase, turn, floes, dist, goal, prize: true });
+  live.current = { phase, turn, floes, dist, goal, prize: !fallen[turn] };
 
   useScene(stage, (ctx, dpr, col) => {
-    const bird = sprite(BIRD, BIRD_BOX), barrel = sprite(BARREL_SVG, BARREL_BOX), base = sprite(BASE, BASE_BOX);
+    const bird = birdSprite(), barrel = sprite(BARREL_SVG, BARREL_BOX), base = sprite(BASE, BASE_BOX);
     const lane = view.top + view.field * 0.81, vw = view.w / k;
     const ready = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
 
@@ -115,7 +105,7 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
         if (u < 1 && Math.random() < 0.5) { boom(s.parts, s.x, s.y, 1, 40, ['#7A7F94'], true); s.parts.at(-1)!.size *= 0.45; }
         if (u === 1) {
           if (!s.end && !still) {
-            if (d === g) boom(s.parts, s.x, ICE, 26, 190, ['#F0EDE8'], true);
+            if (d === g) { boom(s.parts, s.x, ICE, 26, 190, ['#F0EDE8'], true); if (live.current.prize) boom(s.parts, s.x - 42, ICE - 42, 36, 260, [C.orange, '#F0EDE8'], false); }
             else { s.shake = 9; boom(s.parts, s.x, 0, 90, 430, [C.sky, C.blue, '#F0EDE8'], false); }
           }
           s.end += dt;
@@ -128,7 +118,7 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
 
       const home = from - (small ? 74 : 150), aim = ph === 'idle' ? home : Math.max(home, s.x - vw * (small ? 0.5 : 0.68));
       s.cam = Number.isNaN(s.cam) || still ? aim : ph === 'idle' ? s.cam + (aim - s.cam) * Math.min(1, dt * 5) : Math.max(s.cam, aim);
-      if (distRef.current) distRef.current.textContent = `${ph === 'idle' ? 0 : Math.round(clamp((s.x - from) / M, 0, d))} m`;
+      setText(distRef.current, `${ph === 'idle' ? 0 : Math.round(clamp((s.x - from) / M, 0, d))} m`);
     };
 
     const floe = (x: number, w: number) => {
@@ -137,19 +127,18 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
       ctx.fillStyle = '#F0EDE8'; ctx.beginPath(); ctx.moveTo(x - w, ICE + 9); ctx.lineTo(x - w * 0.9, ICE); ctx.lineTo(x + w * 0.88, ICE); ctx.lineTo(x + w, ICE + 9); ctx.lineTo(x + w * 0.3, ICE + 13); ctx.lineTo(x - w * 0.5, ICE + 8); ctx.fill();
     };
     const penguin = (x: number, y: number, size: number, r = 0) => {
-      if (!ready(bird)) return;
-      ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.translate(0, -36); ctx.rotate(r); ctx.translate(0, 36); ctx.drawImage(bird, ...BIRD_BOX); ctx.restore();
+      ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.translate(0, -36); ctx.rotate(r); ctx.translate(0, 36); bird.draw(ctx); ctx.restore();
     };
     const cannon = (x: number, recoil: number, loaded: boolean) => {
       ctx.save(); ctx.translate(x, PIVOT); ctx.rotate(TILT); ctx.translate(-recoil, 0);
-      if (loaded) { ctx.save(); ctx.translate(BARREL - 26, 0); ctx.rotate(Math.PI / 2); if (ready(bird)) ctx.drawImage(bird, ...BIRD_BOX); ctx.restore(); }
+      if (loaded) { ctx.save(); ctx.translate(BARREL - 26, 0); ctx.rotate(Math.PI / 2); bird.draw(ctx); ctx.restore(); }
       if (ready(barrel)) ctx.drawImage(barrel, ...BARREL_BOX);
       ctx.restore();
       if (ready(base)) ctx.drawImage(base, x + BASE_BOX[0], ICE + BASE_BOX[1], BASE_BOX[2], BASE_BOX[3]);
     };
 
     const draw = () => {
-      const s = sim.current, { phase: ph, turn: n, floes: f } = live.current;
+      const s = sim.current, { phase: ph, turn: n, floes: f, prize, dist: d, goal: g } = live.current;
       const x0 = s.cam - 40, x1 = s.cam + vw + 40, bottom = (view.h - lane) / k + 20;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = col.bg; ctx.fillRect(0, 0, view.w, view.h);
@@ -204,6 +193,8 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
         }
       }
 
+      if (prize && !(ph !== 'idle' && d === g && s.end)) drawPrize(ctx, GEAR[n]!.icon, f[n + 1]! - 42, ICE - 42, still ? 0 : s.t);
+
       if (ph !== 'idle') penguin(s.x, s.y, 1, s.r);
       sea(6, alpha(C.blue, col.night ? 0.72 : 0.85), -1.6, 30);
       // corde graduée en mètres, depuis le canon
@@ -215,19 +206,19 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
       }
       drawParticles(ctx, s.parts);
     };
-    return { step, draw, images: [bird, barrel, base] };
+    return { step, draw, images: [bird.img, barrel, base] };
   }, [phase, turn, shots, op]);
 
   // ── Commandes ──────────────────────────────────────────────────────────────
   const idle = phase === 'idle', over = phase === 'lost' || phase === 'won', last = turn === shots.length - 1;
   const fire = () => {
+    if (dist !== goal) setFallen(shots.map((_, i) => !!fallen[i] || i === turn));
     sim.current = freshSim(sim.current.cam);
     setPhase(still ? (dist === goal ? 'won' : 'lost') : 'running');
     if (small) stage.fieldRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' }); // le bouton est sous la scène
   };
-  const load = (n: number, fresh = false) => {
-    sim.current = freshSim(fresh ? NaN : sim.current.cam);
-    if (fresh) setShots(newShots());
+  const load = (n: number) => {
+    sim.current = freshSim(sim.current.cam);
     setTurn(n); setOp(null); setPhase('idle');
   };
 
@@ -235,7 +226,8 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
   return (
     <GameStage
       stage={stage} name="mn-stage" label="Le canon à manchot" words={['MANCHOT', 'CANON']} onBack={onBack}
-      pitch={<>Un manchot ne sait pas voler… sauf avec un canon ! Lis l'ordre, choisis la <strong>bonne opération</strong> et tire. En trois tirs, ramène-le à son igloo.</>}
+      pitch={<>Un manchot ne sait pas voler… sauf avec un canon ! Lis l'ordre, choisis la <strong>bonne opération</strong> et tire. Réussis du premier coup pour gagner un bonus, utile au final.</>}
+      bar={<OpeningBar bonuses={GEAR} fallen={fallen} done={turn + (phase === 'won' ? 1 : 0)} ranks={MANCHOT_RANKS} best={best} total={3} skip={idle && turn === 0 ? () => onFinale([false, false, false]) : null} />}
       desk={
         <>
           <div className="px-dial" style={{ '--pc': C.sky } as React.CSSProperties}>
@@ -264,16 +256,16 @@ export function ManchotStage({ onBack, onStart }: { onBack: () => void; onStart:
       <div aria-live="polite">
         {over && (
           <GameResult
-            ok={phase === 'won'} title={phase === 'won' ? (last ? 'À LA MAISON' : 'BIEN VISÉ') : dist < goal ? 'TROP COURT' : 'TROP LOIN'}
+            ok={phase === 'won'} title={phase === 'won' ? 'BIEN VISÉ' : dist < goal ? 'TROP COURT' : 'TROP LOIN'}
             text={phase === 'won'
-              ? <><strong>{a} {shot.op} {b} = {goal}.</strong> {WORD[shot.op].name} est le résultat d'{WORD[shot.op].from}{'\u00a0'}; {a} et {b} sont ses <strong>{WORD[shot.op].parts}</strong>.</>
+              ? <><strong>{a} {shot.op} {b} = {goal}.</strong> {WORD[shot.op].name} est le résultat d'{WORD[shot.op].from}{'\u00a0'}; {a} et {b} sont ses <strong>{WORD[shot.op].parts}</strong>.{!fallen[turn] && <BonusWon bonus={GEAR[turn]!} />}</>
               : op && <>{a} {op} {b} = {dist}, c'est <strong>{inWords(shot, op)}</strong>. {shot.factors
                 ? <>L'ordre parlait de <strong>facteurs</strong> : dans {WORD[op].from}, on parle de termes.</>
                 : <>L'ordre demandait <strong>{WORD[shot.op].the}</strong>.</>}</>}
           >
             {phase === 'lost' ? <button type="button" className="px-go" onClick={() => load(turn)}>Recharger le canon</button>
               : !last ? <button type="button" className="px-go" onClick={() => load(turn + 1)}>Tir suivant →</button>
-                : <><button type="button" className="px-go" onClick={onStart}>Passer aux exercices ↓</button><button type="button" className="btn-secondary" onClick={() => load(0, true)}>Rejouer</button></>}
+                : <><button type="button" className="px-go" onClick={() => onFinale(shots.map((_, i) => !fallen[i]))}>Dévaler la piste →</button><button type="button" className="btn-secondary" onClick={onStart}>Aller aux exercices ↓</button></>}
           </GameResult>
         )}
       </div>

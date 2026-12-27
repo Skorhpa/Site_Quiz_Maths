@@ -1,76 +1,50 @@
 import { useRef, useState } from 'react';
 import { C } from './ProportionnaliteVividKit';
-import { randInt, shuffle } from './anglesData';
 import {
-  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, ease, hash, reducedMotion, sprite, stepParticles, useScene, useStage,
+  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, drawPrize, ease, hash, reducedMotion, stepParticles, useScene, useStage,
   type Particle,
 } from './MiniGameKit';
+import { TESTS, catSprite } from './chatKit';
+import { CHAT_RANKS, ChatFinale } from './ChatFinale';
+import { Adventure, BonusWon, Loot, type Bonus, type GameProps, type OpeningProps } from './MiniGameFinale';
 
 /**
  * « Chat perché » (Calcul littéral 5ᵉ, tester une égalité) : un chat funambule porte un poids de chaque côté de son
  * balancier, un par membre de l'égalité. L'élève choisit la valeur de x ; chaque poids prend exactement la valeur de son
  * membre. Égalité vraie : le chat traverse. Égalité fausse : il penche du côté le plus lourd et finit dans la piscine.
+ * Trois traversées, puis un final (ChatFinale). Une traversée réussie du premier coup donne un bonus.
  *
  * Repère du monde : le fil est à y = 0 et va de x = 0 à x = WIRE.
  */
 
 const WIRE = 700;
 const FROM = -92, TO = WIRE + 110;
+const GIFT = WIRE + 62;      // le bonus attend sur le toit d'arrivée
 const FALL = 300;            // le chat perd l'équilibre ici
 const POOL = 80;             // niveau de l'eau
 const ARM = 122;             // demi-longueur du balancier
 
-const CAT_BOX = [-52, -152, 104, 118] as const;
-const CAT = `
-<path d="M-18 -58C-46 -56 -50 -82 -38 -92" stroke="#FB923C" stroke-width="9" fill="none" stroke-linecap="round"/>
-<path d="M-12 -62L-16 -40M12 -62L16 -40" stroke="#FB923C" stroke-width="10" stroke-linecap="round"/>
-<path d="M-21 -92C-25 -62 -20 -52 0 -52C20 -52 25 -62 21 -92Z" fill="#FB923C"/><path d="M-11 -84C-14 -64 -10 -56 0 -56C10 -56 14 -64 11 -84Z" fill="#F0EDE8"/>
-<path d="M-27 -118L-29 -147L-9 -134ZM27 -118L29 -147L9 -134Z" fill="#FB923C"/><path d="M-23 -126L-24 -139L-14 -132ZM23 -126L24 -139L14 -132Z" fill="#F472B6"/>
-<ellipse cx="0" cy="-114" rx="30" ry="25" fill="#FB923C"/><path d="M-4 -138H4L2 -127H-2ZM-15 -136L-9 -138L-8 -128ZM15 -136L9 -138L8 -128Z" fill="#1A1D27" opacity=".28"/>
-<ellipse cx="0" cy="-104" rx="14" ry="10" fill="#F0EDE8"/>
-<circle cx="-12" cy="-117" r="7.500" fill="#F0EDE8"/><circle cx="12" cy="-117" r="7.500" fill="#F0EDE8"/><circle cx="-11" cy="-116" r="4" fill="#1A1D27"/><circle cx="13" cy="-116" r="4" fill="#1A1D27"/>
-<path d="M-4 -108H4L0 -103Z" fill="#F472B6"/><path d="M0 -103Q-4 -97 -8 -100M0 -103Q4 -97 8 -100M-18 -105L-34 -109M-18 -101L-34 -99M18 -105L34 -109M18 -101L34 -99" stroke="#1A1D27" stroke-width="2" fill="none" stroke-linecap="round"/>
-<path d="M-15 -90L0 -84L15 -90V-78L0 -84L-15 -78Z" fill="#A78BFA"/>`;
-
-// ── Les égalités ──────────────────────────────────────────────────────────────
-
-/** Un membre : son écriture, sa valeur pour un x donné et le calcul écrit. */
-interface Side { text: string; at: (x: number) => number; work: (x: number) => string }
-interface Test { left: Side; right: Side; choices: number[] }
-
-const linear = (a: number, b: number): Side => ({
-  text: `${a}x${b ? ` + ${b}` : ''}`, at: (x) => a * x + b, work: (x) => `${a} × ${x}${b ? ` + ${b}` : ''} = ${a * x + b}`,
-});
-/** La bonne valeur et trois autres, dans l'ordre croissant. */
-const around = (s: number, more: number[] = []) => {
-  const others = shuffle([s - 2, s - 1, s + 1, s + 2, s + 3].filter((v) => v >= 1 && !more.includes(v)));
-  return [s, ...more, ...others].slice(0, 4).sort((a, b) => a - b);
-};
-const TESTS: (() => Test)[] = [
-  () => {
-    const s = randInt(3, 8), b = randInt(4, 9), c = s + b;
-    return { left: { text: `x + ${b}`, at: (x) => x + b, work: (x) => `${x} + ${b} = ${x + b}` }, right: { text: String(c), at: () => c, work: () => String(c) }, choices: around(s, [c + b]) };
-  },
-  () => {
-    const s = randInt(3, 7), b = randInt(2, 4), a = b + randInt(1, 3);
-    return { left: linear(a, 0), right: linear(b, (a - b) * s), choices: around(s) };
-  },
-  () => {
-    const s = randInt(4, 7), b = randInt(2, s - 1);
-    return { left: { text: 'x²', at: (x) => x * x, work: (x) => `${x} × ${x} = ${x * x}` }, right: linear(b, s * (s - b)), choices: around(s) };
-  },
-];
 const newTests = () => TESTS.map((make) => make());
 
 type Phase = 'idle' | 'running' | 'lost' | 'won';
-interface Sim { t: number; clock: number; x: number; y: number; vy: number; tilt: number; r: number; wet: number; parts: Particle[]; shake: number; cam: number; wait: number }
-const freshSim = (cam = NaN): Sim => ({ t: 0, clock: 0, x: FROM, y: 0, vy: 0, tilt: 0, r: 0, wet: 0, parts: [], shake: 0, cam, wait: 0 });
+interface Sim { t: number; clock: number; x: number; y: number; vy: number; tilt: number; r: number; wet: number; parts: Particle[]; shake: number; slow: number; cam: number; wait: number; got: boolean }
+const freshSim = (cam = NaN): Sim => ({ t: 0, clock: 0, x: FROM, y: 0, vy: 0, tilt: 0, r: 0, wet: 0, parts: [], shake: 0, slow: 0, cam, wait: 0, got: false });
 
-export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
-  const [tests, setTests] = useState(newTests);
+const GEAR: Bonus[] = [
+  { icon: '🐟', name: 'Sardine', power: 'une vie de plus pour le final' },
+  { icon: '☂️', name: 'Parapluie', power: 'le nuage de pluie avance moins vite' },
+  { icon: '👢', name: 'Bottes', power: 'deux toits d’un coup toutes les 3 réussites, au lieu de 5' },
+];
+
+export const ChatStage = (props: GameProps) => <Adventure game="chat" Opening={ChatWires} Finale={ChatFinale} {...props} />;
+
+function ChatWires({ best, onFinale, onBack, onStart }: OpeningProps) {
+  const [tests] = useState(newTests);
   const [turn, setTurn] = useState(0);
   const [x, setX] = useState<number | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
+  /** Traversées ratées au moins une fois : plus de bonus. */
+  const [fallen, setFallen] = useState<boolean[]>([]);
   const stage = useStage();
   const { view } = stage;
   const sim = useRef<Sim>(freshSim());
@@ -79,14 +53,16 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
   const l = x === null ? 0 : left.at(x), r = x === null ? 0 : right.at(x), ok = l === r;
   const k = clamp(view.w / 1080, 0.62, 1.05), small = view.w < 720;
   const still = reducedMotion();
-  const live = useRef({ phase, l, r, lt: left.text, rt: right.text, turn });
-  live.current = { phase, l, r, lt: left.text, rt: right.text, turn };
+  const live = useRef({ phase, l, r, lt: left.text, rt: right.text, turn, prize: true });
+  live.current = { phase, l, r, lt: left.text, rt: right.text, turn, prize: !fallen[turn] };
 
   useScene(stage, (ctx, dpr, col) => {
-    const cat = sprite(CAT, CAT_BOX);
+    const cat = catSprite();
     const lane = view.top + view.field * (small ? 0.68 : 0.52), vw = view.w / k;
 
-    const step = (dt: number) => {
+    const step = (raw: number) => {
+      sim.current.slow = Math.max(0, sim.current.slow - raw);
+      const dt = sim.current.slow > 0 ? raw * 0.3 : raw; // bref ralenti quand le chat perd l'équilibre
       const s = sim.current, { phase: ph, l: a, r: b } = live.current, diff = b - a, way = Math.sign(diff);
       s.t += dt;
       s.shake = Math.max(0, s.shake - dt * 18);
@@ -97,6 +73,7 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
         s.clock += dt;
         if (!diff) {
           s.x = Math.min(TO, s.x + Math.min(290, 60 + s.clock * 260, Math.max(40, (TO - s.x) * 3)) * dt);
+          if (live.current.prize && s.x >= GIFT - 40 && !s.got) { s.got = true; boom(s.parts, GIFT, -40, 40, 260, [C.orange, '#F0EDE8'], false); }
           s.tilt = s.x < TO - 1 ? Math.sin(s.clock * 4) * 0.05 : 0;
           if (s.x > TO - 6 && ph === 'running') setPhase('won');
         } else if (s.x < FALL && !s.vy) {
@@ -104,6 +81,7 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
           const u = clamp((s.x - FROM) / (FALL - FROM));
           s.tilt = lean * ease(u) + Math.sin(s.clock * 16) * 0.05 * u; s.r = s.tilt * 0.45;
         } else if (!s.wet) {
+          if (!s.vy) s.slow = 0.35;
           s.vy += 1000 * dt; s.y += s.vy * dt; s.x += way * 110 * dt; s.r += way * 2.2 * dt; s.tilt += way * 1.2 * dt;
           if (s.y > POOL + 20) { s.wet = dt; s.shake = 14; boom(s.parts, s.x, POOL, 120, 480, [C.sky, C.blue, '#F0EDE8'], false); boom(s.parts, s.x, POOL, 14, 160, ['#F0EDE8'], true); }
         } else {
@@ -139,11 +117,11 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
     };
 
     const draw = () => {
-      const s = sim.current, { phase: ph, l: a, r: b, lt, rt, turn: n } = live.current, idle = ph === 'idle';
+      const s = sim.current, { phase: ph, l: a, r: b, lt, rt, turn: n, prize } = live.current, idle = ph === 'idle';
       const x0 = s.cam - 40, x1 = s.cam + vw + 40;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = col.bg; ctx.fillRect(0, 0, view.w, view.h);
-      ctx.fillStyle = alpha(col.night ? C.blue : C.sky, col.night ? 0.12 : 0.3); ctx.fillRect(0, 0, view.w, view.h);
+      ctx.fillStyle = alpha([col.night ? C.blue : C.sky, C.violet, C.rose][n]!, col.night ? 0.13 : 0.3); ctx.fillRect(0, 0, view.w, view.h);
       ctx.translate((Math.random() - 0.5) * s.shake, lane + (Math.random() - 0.5) * s.shake); ctx.scale(k, k); ctx.translate(-s.cam, 0);
 
       // ciel et ville au loin
@@ -168,6 +146,8 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
       ctx.fillStyle = '#0F1117'; ctx.beginPath(); ctx.arc(TO + 234, -28, 21, Math.PI, 0); ctx.lineTo(TO + 255, 0); ctx.lineTo(TO + 213, 0); ctx.fill();
       ctx.fillStyle = C.pink; ctx.beginPath(); ctx.moveTo(TO + 178, -52); ctx.lineTo(TO + 234, -98); ctx.lineTo(TO + 290, -52); ctx.lineTo(TO + 282, -44); ctx.lineTo(TO + 234, -84); ctx.lineTo(TO + 186, -44); ctx.fill();
 
+      if (prize && s.x < GIFT - 40) drawPrize(ctx, GEAR[n]!.icon, GIFT, -40, still ? 0 : s.t);
+
       // piscine : fond, puis chat, puis eau devant lui
       ctx.fillStyle = alpha(C.sky, 0.45); ctx.fillRect(FALL - 170, POOL, 340, 60);
 
@@ -186,7 +166,9 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
         ctx.strokeStyle = C.mint; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, -20, 17.5, 0, 7); ctx.stroke();
         ctx.lineWidth = 2; ctx.beginPath(); for (let i = 0; i < 3; i++) { const d = s.x / 20 + (i * Math.PI) / 3; ctx.moveTo(Math.cos(d) * 17, -20 + Math.sin(d) * 17); ctx.lineTo(-Math.cos(d) * 17, -20 - Math.sin(d) * 17); } ctx.stroke();
       }
-      if (cat.complete && cat.naturalWidth) { if (s.wet) ctx.translate(0, 74); ctx.drawImage(cat, ...CAT_BOX); if (s.wet) ctx.translate(0, -74); }
+      if (s.wet) ctx.translate(0, 74);
+      cat.draw(ctx);
+      if (s.wet) ctx.translate(0, -74);
       if (!s.wet) {
         ctx.translate(0, -82); ctx.rotate(s.tilt + (idle && !still ? Math.sin(s.t * 1.8) * 0.025 : 0));
         ctx.strokeStyle = '#F0EDE8'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-ARM, 0); ctx.lineTo(ARM, 0); ctx.stroke();
@@ -208,19 +190,19 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
       ctx.fillStyle = C.rose; ctx.beginPath(); ctx.moveTo(dx + 19, dy - 16); ctx.lineTo(dx + 29, dy - 12); ctx.lineTo(dx + 19, dy - 9); ctx.fill(); ctx.fillStyle = '#1A1D27'; ctx.fillRect(dx + 12, dy - 17, 3, 3);
       drawParticles(ctx, s.parts);
     };
-    return { step, draw, images: [cat] };
+    return { step, draw, images: [cat.img] };
   }, [phase, turn, tests, x]);
 
   // ── Commandes ──────────────────────────────────────────────────────────────
   const idle = phase === 'idle', over = phase === 'lost' || phase === 'won', last = turn === tests.length - 1;
   const go = () => {
     sim.current = freshSim(sim.current.cam);
+    if (!ok) setFallen(tests.map((_, i) => !!fallen[i] || i === turn));
     setPhase(still ? (ok ? 'won' : 'lost') : 'running');
     if (small) stage.fieldRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' }); // le bouton est sous la scène
   };
-  const load = (n: number, fresh = false) => {
+  const load = (n: number) => {
     sim.current = freshSim();
-    if (fresh) setTests(newTests());
     setTurn(n); setX(null); setPhase('idle');
   };
 
@@ -228,7 +210,7 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
   return (
     <GameStage
       stage={stage} name="mn-stage ch-stage" label="Le chat funambule" words={['CHAT', 'PERCHÉ']} onBack={onBack}
-      pitch={<>Pour traverser, le chat doit porter <strong>le même poids des deux côtés</strong>. Teste l'égalité pour chaque valeur proposée, choisis celle qui la rend vraie, puis envoie-le sur le fil. Il déteste l'eau !</>}
+      pitch={<>Pour traverser, le chat doit porter <strong>le même poids des deux côtés</strong>. Teste l'égalité pour chaque valeur proposée, puis envoie-le sur le fil avec celle qui la rend vraie. Réussis du premier coup pour gagner un bonus, utile au final.</>}
       desk={
         <>
           <div className="px-dial" style={{ '--pc': C.sky } as React.CSSProperties}>
@@ -251,19 +233,21 @@ export function ChatStage({ onBack, onStart }: { onBack: () => void; onStart: ()
           <span className="mn-count">Traversée {turn + 1} sur {tests.length}<span aria-hidden="true">{tests.map((_, i) => <i key={i} data-on={i < turn} />)}</span></span>
           <p>Pour quelle valeur de x cette égalité est-elle vraie ?</p>
           <p className="lm-formula">{equality}</p>
+          <Loot bonuses={GEAR} fallen={fallen} done={turn} ranks={CHAT_RANKS} best={best} />
         </div>
       )}
+      {best > 0 && idle && turn === 0 && <button type="button" className="btn-secondary gf-skip" onClick={() => onFinale([false, false, false])}>Aller droit au final, sans bonus</button>}
       <div aria-live="polite">
         {over && x !== null && (
           <GameResult
-            ok={phase === 'won'} title={phase === 'won' ? (last ? 'ROI DU FIL' : 'EN ÉQUILIBRE') : 'PLOUF'}
+            ok={phase === 'won'} title={phase === 'won' ? 'EN ÉQUILIBRE' : 'PLOUF'}
             text={phase === 'won'
-              ? <>Pour x = {x}, à gauche : <strong>{left.work(x)}</strong>, à droite : <strong>{right.work(x)}</strong>. Les deux membres ont la même valeur : l'égalité est vraie.</>
+              ? <>Pour x = {x}, à gauche : <strong>{left.work(x)}</strong>, à droite : <strong>{right.work(x)}</strong>. Les deux membres ont la même valeur : l'égalité est vraie.{!fallen[turn] && <BonusWon bonus={GEAR[turn]!} />}</>
               : <>Pour x = {x}, à gauche : <strong>{left.work(x)}</strong>, à droite : <strong>{right.work(x)}</strong>. {`${l}\u00a0≠\u00a0${r}`} : l'égalité est fausse, et le chat a penché à {l > r ? 'gauche' : 'droite'}.</>}
           >
             {phase === 'lost' ? <button type="button" className="px-go" onClick={() => load(turn)}>Tester une autre valeur</button>
               : !last ? <button type="button" className="px-go" onClick={() => load(turn + 1)}>Traversée suivante →</button>
-                : <><button type="button" className="px-go" onClick={onStart}>Passer aux exercices ↓</button><button type="button" className="btn-secondary" onClick={() => load(0, true)}>Rejouer</button></>}
+                : <><button type="button" className="px-go" onClick={() => onFinale(tests.map((_, i) => !fallen[i]))}>Fuir par les toits →</button><button type="button" className="btn-secondary" onClick={onStart}>Aller aux exercices ↓</button></>}
           </GameResult>
         )}
       </div>

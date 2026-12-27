@@ -3,51 +3,26 @@ import { C } from './ProportionnaliteVividKit';
 import { pick, shuffle } from './anglesData';
 import { fr } from './calculs6emeData';
 import {
-  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, ease, hash, reducedMotion, sprite, stepParticles, useScene, useStage,
+  Flaps, GameResult, GameStage, alpha, boom, clamp, confetti, drawParticles, drawPrize, ease, hash, reducedMotion, setText, stepParticles, useScene, useStage,
   type Particle,
 } from './MiniGameKit';
+import { FAT, antSprite, drawCaterpillar, droneSprite, truckSprite } from './chenilleKit';
+import { CHENILLE_RANKS, ChenilleFinale } from './ChenilleFinale';
+import { Adventure, BonusWon, OpeningBar, type Bonus, type GameProps, type OpeningProps } from './MiniGameFinale';
 
 /**
  * « Méga chenille » (Nombres décimaux 6ᵉ, multiplier) : l'élève place les chiffres du résultat dans le tableau, et le
  * rayon donne exactement cette taille à la chenille. Bien placés, elle bouche le trou du pont ; sinon elle tombe à
- * l'eau ou écrase tout. Première manche : × 100 ou × 1 000 ; seconde : × 0,1, × 0,01 ou × 0,001.
+ * l'eau ou écrase tout. Première manche : × 100 ou × 1 000 ; seconde : × 0,1, × 0,01 ou × 0,001 ; la
+ * troisième au hasard. Puis un final (ChenilleFinale). Une manche réussie du premier coup donne un bonus.
  *
  * Repère du monde (en px du dessin) : le trou va de x = 0 à x = GAP, la route est à y = 0. La chenille dessinée à
  * l'échelle 1 bouche exactement le trou.
  */
 
 const GAP = 300;
-const FAT = 54;              // épaisseur de la chenille à l'échelle 1
 const WATER = 92;
 const WAIT = -260;           // le véhicule attend ici
-
-const wheel = (x: number) => `<circle cx="${x}" cy="-14" r="15" fill="#1A1D27"/><circle cx="${x}" cy="-14" r="7" fill="#F0EDE8"/>`;
-const CAR_BOX = [-88, -100, 176, 104] as const;
-const TRUCK = `
-<rect x="-82" y="-90" width="104" height="72" rx="8" fill="#F0EDE8"/>
-<path d="M-82 -34H22V-26A8 8 0 0 1 14 -18H-74A8 8 0 0 1 -82 -26Z" fill="#1A1D27" opacity=".14"/>
-<path d="M-62 -66H2A32 32 0 0 1 -62 -66Z" fill="#34D399"/><path d="M-55 -66H-5A25 25 0 0 1 -55 -66Z" fill="#FB7185"/>
-<path d="M-42 -59V-54M-30 -57V-50M-18 -59V-54" stroke="#1A1D27" stroke-width="4" stroke-linecap="round"/>
-<path d="M26 -18V-70H48C62 -70 72 -54 78 -40V-24A6 6 0 0 1 72 -18Z" fill="#F472B6"/>
-<path d="M38 -60H48C56 -60 63 -50 67 -41H38Z" fill="#38BDF8"/><circle cx="75" cy="-30" r="5" fill="#F0EDE8"/>
-<rect x="-86" y="-22" width="168" height="7" rx="3" fill="#7A7F94"/>${wheel(-52)}${wheel(50)}`;
-const ANT = `
-<path d="M-46 -24L-62 0M-30 -24L-28 0M-14 -26L2 0M4 -28L24 0" stroke="#FB923C" stroke-width="5" stroke-linecap="round"/>
-<ellipse cx="-46" cy="-32" rx="27" ry="17" fill="#FB923C"/><ellipse cx="-8" cy="-30" rx="17" ry="12" fill="#FB923C"/>
-<path d="M-72 -28A27 17 0 0 0 -20 -28Z" fill="#1A1D27" opacity=".16"/>
-<circle cx="24" cy="-38" r="18" fill="#FB923C"/><path d="M30 -54C36 -72 48 -74 54 -70M22 -55C22 -74 34 -84 42 -82" stroke="#FB923C" stroke-width="4" fill="none" stroke-linecap="round"/>
-<circle cx="31" cy="-41" r="6.500" fill="#F0EDE8"/><circle cx="33" cy="-41" r="3" fill="#1A1D27"/><path d="M26 -29Q32 -25 37 -30" stroke="#1A1D27" stroke-width="2.500" fill="none" stroke-linecap="round"/>
-<path d="M-60 -78C-54 -92 -14 -92 -8 -78C-2 -62 -22 -42 -34 -40C-46 -42 -66 -62 -60 -78Z" fill="#FB7185"/>
-<path d="M-52 -88L-34 -82L-16 -88L-26 -97H-42Z" fill="#34D399"/>
-<path d="M-46 -72V-68M-34 -70V-66M-22 -72V-68M-40 -58V-54M-28 -58V-54" stroke="#F0EDE8" stroke-width="3.500" stroke-linecap="round"/>`;
-
-const DRONE_BOX = [-70, -34, 140, 72] as const;
-const DRONE = `
-<path d="M-52 -20H52" stroke="#7A7F94" stroke-width="6" stroke-linecap="round"/>
-<path d="M-68 -29H-36M36 -29H68" stroke="#F0EDE8" stroke-width="5" stroke-linecap="round"/>
-<rect x="-34" y="-28" width="68" height="36" rx="17" fill="#A78BFA"/><path d="M-32 -4H32A17 17 0 0 1 17 8H-17A17 17 0 0 1 -32 -4Z" fill="#1A1D27" opacity=".18"/>
-<circle cx="-13" cy="-12" r="5" fill="#F0EDE8"/><circle cx="13" cy="-12" r="5" fill="#F0EDE8"/>
-<path d="M-15 8H15L24 28H-24Z" fill="#7A7F94"/><rect x="-26" y="26" width="52" height="9" rx="4" fill="#E879F9"/>`;
 
 // ── Les nombres du jeu ────────────────────────────────────────────────────────
 // Trois chiffres, et le rang du premier (3 = milliers, 0 = unités, −3 = millièmes) : aucun calcul approché.
@@ -71,39 +46,22 @@ interface Sim {
 }
 const freshSim = (cx = NaN): Sim => ({ t: 0, clock: 0, parts: [], shake: 0, cx, lift: 0, fall: 0, landed: 0, wait: 0, car: { x: WAIT, y: 0, vx: 0, vy: 0, r: 0, w: 0, sunk: 0 } });
 
-/** Chenille de 300 px de long : dos à y = 0, de x = 0 à x = 300. */
-function drawCaterpillar(ctx: CanvasRenderingContext2D, t: number, wave: number, mood: 'ok' | 'oh') {
-  const r = FAT / 2;
-  const at = (i: number) => Math.sin(t * 7 - i * 0.9) * wave;
-  for (let i = 0; i < 7; i++) {
-    const x = r + i * 35, y = r + at(i);
-    ctx.fillStyle = C.orange;
-    ctx.beginPath(); ctx.ellipse(x - 8, y + r - 1, 8, 5, 0, 0, 7); ctx.ellipse(x + 9, y + r - 1, 8, 5, 0, 0, 7); ctx.fill();
-  }
-  for (let i = 0; i < 7; i++) {
-    const x = r + i * 35, y = r + at(i);
-    ctx.fillStyle = i % 2 ? C.mint : C.green; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    ctx.fillStyle = alpha('#1A1D27', 0.14); ctx.beginPath(); ctx.arc(x, y, r, 0.35, Math.PI - 0.35); ctx.fill();
-    ctx.fillStyle = C.violet; ctx.beginPath(); ctx.arc(x, y - 4, 7, 0, 7); ctx.fill();
-  }
-  const hx = 268, hy = 23 + at(7);
-  ctx.strokeStyle = C.green; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(hx - 8, hy - 26); ctx.quadraticCurveTo(hx - 14, hy - 48, hx - 24, hy - 50); ctx.moveTo(hx + 8, hy - 26); ctx.quadraticCurveTo(hx + 12, hy - 48, hx + 22, hy - 50); ctx.stroke();
-  ctx.fillStyle = C.pink; ctx.beginPath(); ctx.arc(hx - 25, hy - 50, 6, 0, 7); ctx.arc(hx + 23, hy - 50, 6, 0, 7); ctx.fill();
-  ctx.fillStyle = C.mint; ctx.beginPath(); ctx.arc(hx, hy, 32, 0, 7); ctx.fill();
-  ctx.fillStyle = alpha('#1A1D27', 0.12); ctx.beginPath(); ctx.arc(hx, hy, 32, 0.45, Math.PI - 0.45); ctx.fill();
-  ctx.fillStyle = '#F0EDE8'; ctx.beginPath(); ctx.arc(hx - 9, hy - 7, 10, 0, 7); ctx.arc(hx + 14, hy - 7, 10, 0, 7); ctx.fill();
-  ctx.fillStyle = '#1A1D27'; ctx.beginPath(); ctx.arc(hx - 6, hy - 6, 5, 0, 7); ctx.arc(hx + 17, hy - 6, 5, 0, 7); ctx.fill();
-  ctx.fillStyle = alpha(C.pink, 0.8); ctx.beginPath(); ctx.arc(hx - 18, hy + 9, 5, 0, 7); ctx.arc(hx + 24, hy + 9, 5, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#1A1D27'; ctx.lineWidth = 3; ctx.beginPath();
-  if (mood === 'ok') ctx.arc(hx + 3, hy + 8, 9, 0.3, Math.PI - 0.3); else ctx.arc(hx + 3, hy + 14, 5, 0, 7);
-  ctx.stroke();
-}
+const GEAR: Bonus[] = [
+  { icon: '🧰', name: 'Outils', power: 'une vie de plus pour le final' },
+  { icon: '🚦', name: 'Feu rouge', power: 'le camion arrive moins vite' },
+  { icon: '🔥', name: 'Turbo', power: 'deux trous d’un coup toutes les 3 réussites, au lieu de 5' },
+];
 
-export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
-  const [mission, setMission] = useState(() => newMission(false));
+export const ChenilleStage = (props: GameProps) => <Adventure game="chenille" Opening={ChenilleBridges} Finale={ChenilleFinale} {...props} />;
+
+function ChenilleBridges({ best, onFinale, onBack, onStart }: OpeningProps) {
+  const [missions] = useState(() => [newMission(false), newMission(true), newMission(pick([true, false]))]);
+  const [turn, setTurn] = useState(0);
+  const mission = missions[turn]!;
   const [first, setFirst] = useState(mission.from); // au départ : les chiffres n'ont pas bougé, l'erreur classique
   const [phase, setPhase] = useState<Phase>('idle');
+  /** Épreuves ratées au moins une fois : plus de bonus. */
+  const [fallen, setFallen] = useState<boolean[]>([]);
   const stage = useStage();
   const { view } = stage;
   const sizeRef = useRef<HTMLElement>(null);
@@ -113,11 +71,11 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
   const shrink = power < 0, goal = from + power;
   const k = clamp(view.w / 1080, 0.6, 1.05), small = view.w < 720;
   const still = reducedMotion();
-  const live = useRef({ phase, digits, from, first, goal, shrink });
-  live.current = { phase, digits, from, first, goal, shrink };
+  const live = useRef({ phase, digits, from, first, goal, shrink, turn, prize: true });
+  live.current = { phase, digits, from, first, goal, shrink, turn, prize: !fallen[turn] };
 
   useScene(stage, (ctx, dpr, col) => {
-    const truck = sprite(TRUCK, CAR_BOX), ant = sprite(ANT, CAR_BOX), drone = sprite(DRONE, DRONE_BOX);
+    const truck = truckSprite(), ant = antSprite(), drone = droneSprite();
     const lane = view.top + view.field * (small ? 0.76 : 0.66);
     let v = 1, z = 1;         // taille de la chenille et zoom de la caméra
     let grown = 0;            // avancement du rayon, de 0 à 1
@@ -142,7 +100,7 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
       const now = a + (b - a) * grown;
       v = clamp(10 ** (now - g), 0.07, 14);
       z = 1 / (1 + (clamp(v, 1, 9) - 1) * 0.5);
-      if (sizeRef.current) sizeRef.current.textContent = `${fr(grown === 1 ? valueAt(d, b) : Number(valueAt(d, now).toPrecision(3)))} cm`;
+      setText(sizeRef.current, `${fr(grown === 1 ? valueAt(d, b) : Number(valueAt(d, now).toPrecision(3)))} cm`);
 
       const cx = view.w * (small ? 0.5 : ph === 'idle' ? 0.33 : 0.64);
       s.cx = Number.isNaN(s.cx) || still ? cx : s.cx + (cx - s.cx) * Math.min(1, dt * 4);
@@ -216,7 +174,7 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
     };
 
     const draw = () => {
-      const s = sim.current, { phase: ph, first: b, goal: g, shrink: mini, digits: d, from: a } = live.current;
+      const s = sim.current, { phase: ph, first: b, goal: g, shrink: mini, digits: d, from: a, turn: n, prize } = live.current;
       const idle = ph === 'idle', smashed = b > g && s.landed > 0, scale = k * z;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       backdrop(mini);
@@ -269,9 +227,10 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
 
       // véhicule
       const car = s.car, img = mini ? ant : truck;
-      if (!car.sunk && img.complete && img.naturalWidth) {
+      if (prize && !smashed && car.x < GAP + 30) drawPrize(ctx, GEAR[n]!.icon, GAP + 96, -48, still ? 0 : s.t);
+      if (!car.sunk) {
         ctx.save(); ctx.translate(car.x, car.y - 40); ctx.rotate(car.r); ctx.translate(0, 40);
-        ctx.drawImage(img, ...CAR_BOX); ctx.restore();
+        img.draw(ctx); ctx.restore();
       }
       if (!behind && !(idle && !mini)) caterpillar();
       waves(WATER, alpha(C.blue, col.night ? 0.62 : 0.75), -1.9);
@@ -312,24 +271,23 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
         gr.addColorStop(0, alpha(C.magenta, 0.75 * beam)); gr.addColorStop(1, alpha(C.magenta, (0.16 + Math.random() * 0.08) * beam));
         ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(s.cx - 20 * k, up + 22); ctx.lineTo(s.cx + 20 * k, up + 22); ctx.lineTo(s.cx + half, y + 40); ctx.lineTo(s.cx - half, y + 40); ctx.fill();
       }
-      if (drone.complete && drone.naturalWidth) {
-        ctx.translate(s.cx, up + (still ? 0 : Math.sin(s.t * 2) * 4)); ctx.scale(k, k); ctx.drawImage(drone, ...DRONE_BOX);
-      }
+      ctx.translate(s.cx, up + (still ? 0 : Math.sin(s.t * 2) * 4)); ctx.scale(k, k); drone.draw(ctx);
     };
-    return { step, draw, images: [truck, ant, drone] };
+    return { step, draw, images: [truck.img, ant.img, drone.img] };
   }, [phase, mission, first]);
 
   // ── Commandes ──────────────────────────────────────────────────────────────
   const idle = phase === 'idle', over = phase === 'lost' || phase === 'won';
   const move = (n: number) => setFirst(clamp(n, LOW + 2, TOP));
   const launch = () => {
+    if (first !== goal) setFallen(missions.map((_, i) => !!fallen[i] || i === turn));
     sim.current = freshSim(sim.current.cx);
     setPhase(still ? (first === goal ? 'won' : 'lost') : 'running');
     if (small) stage.fieldRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' }); // le bouton est sous la scène
   };
-  const again = (next?: Mission) => {
+  const load = (n: number) => {
     sim.current = freshSim();
-    if (next) { setMission(next); setFirst(next.from); }
+    if (n !== turn) { setTurn(n); setFirst(missions[n]!.from); }
     setPhase('idle');
   };
   const drag = useRef({ x: 0, n: 0 });
@@ -355,6 +313,7 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
       pitch={shrink
         ? <>Le petit pont des fourmis est cassé ! La chenille géante mesure <strong>{start} cm</strong> : pour boucher le trou, multiplie sa longueur par <strong>{factor}</strong>. Place les chiffres du résultat, puis lance le rayon.</>
         : <>Le pont est cassé ! La chenille mesure <strong>{start} cm</strong> : pour boucher le trou, multiplie sa longueur par <strong>{factor}</strong>. Place les chiffres du résultat, puis lance le rayon.</>}
+      bar={<OpeningBar step={`Pont ${turn + 1} sur 3`} bonuses={GEAR} fallen={fallen} done={turn + (phase === 'won' ? 1 : 0)} ranks={CHENILLE_RANKS} best={best} total={3} skip={idle && turn === 0 ? () => onFinale([false, false, false]) : null} />}
       desk={
         <>
           <div className="px-dial" style={{ '--pc': C.sky } as React.CSSProperties}>
@@ -409,14 +368,14 @@ export function ChenilleStage({ onBack, onStart }: { onBack: () => void; onStart
           <GameResult
             ok={phase === 'won'} title={phase === 'won' ? 'PILE POIL' : first < goal ? 'TROP COURTE' : 'TROP LONGUE'}
             text={phase === 'won'
-              ? <><strong>{start} × {factor} = {placed}.</strong> Chaque chiffre a pris une place {fr(10 ** Math.abs(power))} fois plus {shrink ? 'petite' : 'grande'} : le {lead} est passé des {RANKS[from]} {rankOf(first)}.{shrink && <> Multiplier par {factor}, c'est diviser par {fr(10 ** -power)}.</>}</>
+              ? <><strong>{start} × {factor} = {placed}.</strong> Chaque chiffre a pris une place {fr(10 ** Math.abs(power))} fois plus {shrink ? 'petite' : 'grande'} : le {lead} est passé des {RANKS[from]} {rankOf(first)}.{shrink && <> Multiplier par {factor}, c'est diviser par {fr(10 ** -power)}.</>}{!fallen[turn] && <BonusWon bonus={GEAR[turn]!} />}</>
               : shift === 0
                 ? <>Les chiffres n'ont pas bougé : la chenille mesure toujours <strong>{start} cm</strong>. Multiplier par {factor} change la place de chaque chiffre.</>
                 : <>Le {lead} est arrivé {rankOf(first)}, donc la chenille mesure <strong>{placed} cm</strong> : tu as multiplié par {fr(10 ** shift)}, pas par {factor}.</>}
           >
-            {phase === 'won'
-              ? <><button type="button" className="px-go" onClick={onStart}>Passer aux exercices ↓</button><button type="button" className="btn-secondary" onClick={() => again(newMission(!shrink))}>{shrink ? 'Agrandir une chenille' : 'Rétrécir une chenille'}</button></>
-              : <button type="button" className="px-go" onClick={() => again()}>Replacer les chiffres</button>}
+            {phase === 'lost' ? <button type="button" className="px-go" onClick={() => load(turn)}>Replacer les chiffres</button>
+              : turn < 2 ? <button type="button" className="px-go" onClick={() => load(turn + 1)}>Pont suivant →</button>
+                : <><button type="button" className="px-go" onClick={() => onFinale(missions.map((_, i) => !fallen[i]))}>Escorter le camion →</button><button type="button" className="btn-secondary" onClick={onStart}>Aller aux exercices ↓</button></>}
           </GameResult>
         )}
       </div>
